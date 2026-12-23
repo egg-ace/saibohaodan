@@ -1,0 +1,99 @@
+import { Miniflare } from "miniflare";
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+const origin = "https://nest.example";
+const mf = new Miniflare({
+  cf: false,
+  workers: [
+    {
+      config: {
+        name: "nest",
+        manifest: {
+          mainModule: "app.js",
+          modules: {
+            "app.js": {
+              type: "esm",
+              contents: readFileSync(process.argv[2], "utf8"),
+            },
+          },
+        },
+        compatibilityDate: "2026-01-01",
+        compatibilityFlags: ["nodejs_compat"],
+        env: {
+          DB: { type: "d1", id: "nest" },
+          IMAGES: { type: "r2", name: "nest-images" },
+          SITE_URL: { type: "text", value: origin },
+          BETTER_AUTH_SECRET: { type: "text", value: crypto.randomUUID() },
+        },
+      },
+    },
+  ],
+});
+try {
+  const db = await mf.getD1Database("DB");
+  for (const statement of readFileSync("migrations/0001_nest.sql", "utf8")
+    .split(";")
+    .filter((s) => s.trim()))
+    await db.prepare(statement).run();
+  for (const sql of readFileSync("migrations/0002_totals.sql", "utf8").split(
+    "--> statement-breakpoint",
+  ))
+    await db.prepare(sql).run();
+  const result = await mf.dispatchFetch(origin + "/api/auth/register", {
+    method: "POST",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ name: "cloud", password: crypto.randomUUID() }),
+  });
+  assert.equal(result.status, 200, await result.text());
+  const cookie = result.headers.get("set-cookie").split(";")[0];
+  const me = await mf.dispatchFetch(origin + "/api/me", {
+    headers: { cookie },
+  });
+  assert.equal((await me.json()).user.name, "cloud");
+  await db.prepare("UPDATE user SET admin=1 WHERE name=?").bind("cloud").run();
+  const call = async (path, body, method = "POST") => {
+    const form = body instanceof FormData ? new Response(body) : null;
+    const r = await mf.dispatchFetch(origin + "/api/" + path, {
+      headers: {
+        origin,
+        cookie,
+        ...(form
+          ? Object.fromEntries(form.headers)
+          : { "content-type": "application/json" }),
+      },
+      method,
+      body: form ? await form.arrayBuffer() : JSON.stringify(body),
+    });
+    const data = await r.json();
+    assert.equal(r.status, 200, JSON.stringify(data));
+    return data;
+  };
+  const f = new FormData();
+  f.set(
+    "file",
+    new File([Buffer.from("89504e470d0a1a0a", "hex")], "egg.png", {
+      type: "image/png",
+    }),
+  );
+  const { url } = await call("admin/upload/storage", f);
+  const pic = await mf.dispatchFetch(origin + url);
+  assert.equal(pic.status, 200);
+  assert.equal((await pic.arrayBuffer()).byteLength, 8);
+  await call("admin/save/eggs", {
+    id: "cloud",
+    category: "token",
+    title: "egg",
+    summary: "Test",
+    url: "https://example.org",
+    image: url,
+    created: Date.now(),
+    status: "live",
+  });
+  await call("light/cloud", { lit: true }, "PUT");
+  assert.equal((await call("catalog", undefined, "GET")).eggs[0].total, 1);
+  await call("light/cloud", { lit: false }, "PUT");
+  assert.equal((await call("catalog", undefined, "GET")).eggs[0].total, 0);
+  console.log("Worker + D1 + R2 integration OK");
+} finally {
+  await mf.dispose();
+}

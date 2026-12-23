@@ -1,0 +1,10 @@
+.git
+.env*
+.dev.vars*
+.wrangler
+.worker
+data
+backups
+dist
+node_modules
+*.sqlite*

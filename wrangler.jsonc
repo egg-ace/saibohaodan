@@ -4,6 +4,9 @@
   "main": "api/app.ts",
   "compatibility_date": "2026-01-01",
   "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "SITE_URL": "https://saibohaodan.supeng0224.workers.dev"
+  },
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application",
@@ -13,7 +16,7 @@
     {
       "binding": "DB",
       "database_name": "nest",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "7b14b67b-ac29-4d75-80b5-0dd4c8383bb7",
       "migrations_dir": "migrations",
     },
   ],

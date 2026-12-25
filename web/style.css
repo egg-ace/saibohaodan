@@ -137,6 +137,65 @@ form .primary,
 .wechat {
   margin-right: 12px;
 }
+.account {
+  position: relative;
+  z-index: 4;
+}
+.account > button {
+  max-width: min(18vw, 210px);
+}
+.account > button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account > button svg {
+  flex: none;
+  transition: transform 0.16s;
+}
+.account > button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.account-popover {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  padding-top: 8px;
+  width: min(248px, 92vw);
+}
+.account-panel {
+  display: flex;
+  flex-direction: column;
+  padding: 7px;
+  background: var(--panel);
+  border: 1px solid #373c51;
+  border-radius: 14px;
+  box-shadow: 0 16px 48px #03040d88;
+  max-height: calc(100dvh - 86px);
+  overflow: auto;
+}
+.account-panel strong {
+  margin: 7px 11px 0;
+  overflow-wrap: anywhere;
+}
+.account-panel p {
+  margin: 2px 10px 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--sub);
+  font-size: 13px;
+}
+.account-panel button {
+  padding: 10px 11px;
+  gap: 11px;
+  border-radius: 8px;
+}
+.account-panel button:last-child {
+  color: #ffaaa4;
+}
+.account-panel button:is(:hover, :focus-visible) {
+  background: #272b3e;
+}
 .hero {
   position: relative;
   isolation: isolate;
@@ -303,7 +362,7 @@ h2 small {
 small,
 .sort,
 footer,
-.arrow {
+.cardFoot small {
   color: var(--sub);
   font-size: 13px;
 }
@@ -324,6 +383,8 @@ article,
   min-width: 0;
 }
 article {
+  position: relative;
+  --inset: 21px;
   display: flex;
   flex-direction: column;
   transition: 0.2s;
@@ -335,10 +396,34 @@ article:hover {
 article.gold {
   border-color: #745838;
 }
-.cardBody {
-  display: block;
-  padding: 21px 21px 16px;
+.card-link {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
   flex: 1;
+  border-radius: inherit;
+}
+.cardBody {
+  padding: var(--inset) var(--inset) 16px;
+  flex: 1;
+}
+.card-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding-right: 104px;
+}
+article > .light {
+  position: absolute;
+  top: var(--inset);
+  right: var(--inset);
+  padding: 9px 10px;
+  gap: 5px;
+  white-space: nowrap;
+}
+.cardFoot small.red {
+  color: #ff937f;
 }
 .icon {
   border-radius: 13px;
@@ -379,9 +464,10 @@ h3 {
   overflow-wrap: anywhere;
 }
 .cardBody h3 {
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 .cardBody p,
 .line p {
@@ -415,7 +501,7 @@ h3 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 0 21px;
+  margin: 0 var(--inset);
   border-top: 1px solid var(--line);
   padding: 13px 0;
 }
@@ -467,9 +553,46 @@ footer {
 .modal {
   width: min(470px, 92vw);
   max-height: 90dvh;
-  padding: 25px;
+  --pad: 25px;
+  padding: 0 var(--pad) var(--pad);
   overflow: auto;
   overflow-wrap: anywhere;
+}
+.modal-head,
+.admin-head,
+.backup-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.modal-head {
+  background: var(--panel);
+  padding: var(--pad) 0 18px;
+}
+.modal-head:has(.light) {
+  align-items: flex-start;
+}
+.modal-head:has(.primary) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.modal-head h2,
+.admin-head h2 {
+  margin-right: auto;
+  min-width: 0;
+}
+.modal-head button,
+.admin-head button {
+  flex: none;
+}
+.admin-head,
+.backup-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.admin-head {
+  min-height: 40px;
 }
 .stack,
 form,
@@ -487,7 +610,6 @@ form,
 form label {
   color: #c1c8dc;
 }
-.stack .light,
 .stack a {
   padding: 12px;
 }
@@ -525,6 +647,7 @@ textarea,
   padding: 24px;
 }
 .line {
+  justify-content: flex-end;
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
@@ -649,18 +772,33 @@ textarea,
   .search {
     width: 100%;
   }
-  .cardBody {
-    padding: 17px;
+  article {
+    --inset: 17px;
   }
   .cardBody p {
     min-height: 0;
   }
-  .cardFoot {
-    margin: 0 17px;
-  }
-  .box,
-  .modal {
+
+  .box {
     padding: 18px;
+  }
+  .modal {
+    --pad: 18px;
+  }
+  .modal-head,
+  .backup-actions {
+    gap: 8px;
+  }
+  .modal-head h2 {
+    font-size: 18px;
+  }
+  .modal-head .primary,
+  .admin-head button {
+    padding: 9px 12px;
+  }
+  .backup-actions button {
+    font-size: 13px;
+    padding-inline: 8px;
   }
   .admin .stats {
     max-width: none;
@@ -710,6 +848,16 @@ textarea,
   .hero .stats {
     max-width: 70%;
   }
+  .modal-head .light {
+    padding-inline: 8px;
+  }
+  .card-heading {
+    gap: 8px;
+  }
+  .card-heading .icon {
+    width: 36px;
+    height: 36px;
+  }
   .scene {
     height: 58%;
   }
@@ -752,9 +900,8 @@ textarea,
   display: flex;
   flex-direction: column;
 }
-.egg-editor > div:first-child {
-  margin: 0;
-  padding: 18px var(--pad) 14px;
+.egg-editor .modal-head {
+  padding: 16px var(--pad) 10px;
 }
 .egg-editor form {
   min-height: 0;
@@ -827,12 +974,10 @@ textarea,
   font-size: 13px;
   padding: 7px 10px;
 }
-.editor-bottom {
-  background: #141724;
-  border-top: 1px solid var(--line);
-  padding: 14px var(--pad);
+.editor-options {
+  padding: 0 var(--pad) 14px;
 }
-.editor-bottom .red {
+.editor-options .red {
   margin-bottom: 8px;
 }
 .editor-actions,
@@ -854,8 +999,7 @@ textarea,
   height: 16px;
   accent-color: var(--yellow);
 }
-.editor-actions button {
-  margin-left: auto;
+.egg-editor .modal-head .primary {
   min-width: 110px;
 }
 @media (max-width: 620px) {
@@ -876,7 +1020,7 @@ textarea,
   .editor-actions .status-select span {
     display: none;
   }
-  .editor-actions button {
+  .egg-editor .modal-head .primary {
     min-width: 0;
     padding-inline: 12px;
   }
@@ -890,8 +1034,8 @@ textarea,
   .editor-actions .status-select select {
     font-size: 14px;
   }
-  .editor-bottom {
-    padding-block: 11px;
+  .editor-options {
+    padding-bottom: 11px;
   }
 }
 @media (max-width: 360px) {
@@ -902,16 +1046,16 @@ textarea,
   .editor-actions label {
     gap: 5px;
   }
-  .editor-actions button {
+  .egg-editor .modal-head .primary {
     padding-inline: 8px;
   }
 }
 @media (max-height: 500px) {
-  .egg-editor > div:first-child {
+  .egg-editor .modal-head {
     padding-block: 6px;
   }
-  .editor-bottom {
-    padding-block: 6px;
+  .editor-options {
+    padding-bottom: 6px;
   }
   .editor-switch button {
     padding-block: 4px;
@@ -919,7 +1063,7 @@ textarea,
 }
 
 @media (max-width: 620px) and (max-height: 620px) {
-  .egg-editor > div:first-child {
+  .egg-editor .modal-head {
     padding-block: 8px;
   }
   .editor-fields {
@@ -928,8 +1072,8 @@ textarea,
   .editor-fields section:not([hidden]) {
     gap: 7px;
   }
-  .editor-bottom {
-    padding-block: 7px;
+  .editor-options {
+    padding-bottom: 7px;
   }
   .editor-switch button {
     padding-block: 5px;

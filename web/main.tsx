@@ -1,4 +1,11 @@
-import { useEffect, useState, lazy, Suspense } from "react";
+import {
+  useEffect,
+  useState,
+  useRef,
+  lazy,
+  Suspense,
+  type ReactNode,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { motion, MotionConfig } from "motion/react";
 import {
@@ -16,6 +23,7 @@ import {
   SlidersHorizontal,
   Check,
   LogOut,
+  KeyRound,
   Flag,
   Settings,
   PackageOpen,
@@ -40,6 +48,104 @@ const initial: Catalog = {
   categories: [],
   settings: { title: "赛博薅蛋的鸡窝", notice: "", qr: "", logo: "", id: 1 },
 };
+function AccountMenu({
+  name,
+  children,
+}: {
+  name: string;
+  children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const timer = useRef<number | undefined>(undefined);
+  function closeMenu() {
+    window.clearTimeout(timer.current);
+    setExpanded(false);
+  }
+  useEffect(() => {
+    if (!expanded) return;
+    function outside(e: Event) {
+      if (!root.current?.contains(e.target as Node)) closeMenu();
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        if (root.current?.contains(document.activeElement))
+          trigger.current?.focus();
+        closeMenu();
+      }
+    }
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      window.clearTimeout(timer.current);
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [expanded]);
+  return (
+    <div
+      className="account"
+      ref={root}
+      onPointerEnter={(e) => {
+        window.clearTimeout(timer.current);
+        if (e.pointerType === "mouse") setExpanded(true);
+      }}
+      onPointerLeave={(e) => {
+        if (
+          e.pointerType === "mouse" &&
+          !root.current?.matches(":focus-visible, :has(:focus-visible)")
+        ) {
+          timer.current = window.setTimeout(closeMenu, 160);
+        }
+      }}
+    >
+      <button
+        ref={trigger}
+        className="primary"
+        aria-expanded={expanded}
+        aria-controls={expanded ? "account-panel" : undefined}
+        onClick={(e) => {
+          if (
+            e.detail === 0 ||
+            (e.nativeEvent as PointerEvent).pointerType !== "mouse"
+          )
+            setExpanded((v) => !v);
+          else setExpanded(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setExpanded(true);
+            requestAnimationFrame(() =>
+              root.current
+                ?.querySelector<HTMLButtonElement>(".account-panel button")
+                ?.focus(),
+            );
+          }
+        }}
+      >
+        <span>{name}</span>
+        <ChevronDown size={15} />
+      </button>
+      {expanded && (
+        <div className="account-popover" id="account-panel">
+          <div
+            className="account-panel"
+            onClick={(e) => {
+              if ((e.target as Element).closest("button")) closeMenu();
+            }}
+          >
+            <strong>{name}</strong>
+            {children}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 function App() {
   const [catalog, setCatalog] = useState(initial),
     [{ user, lights }, setMine] = useState<Mine>({ user: null, lights: {} });
@@ -57,6 +163,14 @@ function App() {
   const mine = tab === "mine",
     detail = eggs.find((e) => e.id === id),
     auth = modal === "login" || modal === "register";
+  const submitLabel = (
+    {
+      login: "登录",
+      register: "注册并登录",
+      password: "更新密码",
+      report: "提交反馈",
+    } as Record<string, string>
+  )[modal];
   const count = eggs.filter((e) => lights[e.id]).length;
   const progress = eggs.length ? Math.round((count * 100) / eggs.length) : 0;
   const list = eggs.filter(
@@ -222,12 +336,42 @@ function App() {
                 <span>公众号</span>
               </button>
             )}
-            <button
-              className="primary"
-              onClick={() => open(user ? "account" : "login")}
-            >
-              {user?.name || "登录 / 注册"}
-            </button>
+            {user ? (
+              <AccountMenu name={user.name}>
+                <p>已点亮 {count} 颗鸡蛋</p>
+                <button onClick={() => go("mine")}>
+                  <Shell size={16} />
+                  我的鸡窝
+                </button>
+                {!!user?.admin && (
+                  <button onClick={() => go("admin")}>
+                    <Settings size={16} />
+                    管理后台
+                  </button>
+                )}
+                <button onClick={() => open("password")}>
+                  <KeyRound size={16} />
+                  修改密码
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await api("auth/logout", {});
+                      setMine({ user: null, lights: {} });
+                      go("home");
+                    })
+                  }
+                >
+                  <LogOut size={16} />
+                  退出登录
+                </button>
+              </AccountMenu>
+            ) : (
+              <button className="primary" onClick={() => open("login")}>
+                登录 / 注册
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -368,59 +512,63 @@ function App() {
                 return (
                   <article key={e.id} className={lights[e.id] ? "gold" : ""}>
                     <a
-                      className="cardBody"
+                      className="card-link"
                       href={"#egg/" + e.id}
                       onClick={() => {
                         select(e.id);
                         open("detail");
                       }}
                     >
-                      <div className="flex items-center gap-3">
-                        <div className={"icon " + e.category}>
-                          <Picture
-                            src={e.image}
-                            fallback={<Icon size={23} />}
-                          />
+                      <div className="cardBody">
+                        <div className="card-heading">
+                          <div className={"icon " + e.category}>
+                            <Picture
+                              src={e.image}
+                              fallback={<Icon size={23} />}
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <h3>{e.title}</h3>
+                            <small>
+                              {name(e.category)} {e.pinned ? " · 置顶" : ""}
+                            </small>
+                          </div>
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <h3>{e.title}</h3>
-                          <small>
-                            {name(e.category)} {e.pinned ? " · 置顶" : ""}
-                          </small>
+                        <p>{e.summary}</p>
+                        <div className="tags">
+                          {e.tags
+                            .split(/[,， ]+/)
+                            .filter(Boolean)
+                            .slice(0, 3)
+                            .map((s, i) => (
+                              <span key={i}>{s}</span>
+                            ))}
                         </div>
-                        {expired(e) ? (
-                          <small className="red">过期</small>
-                        ) : (
-                          <ArrowUpRight className="arrow" size={19} />
-                        )}
                       </div>
-                      <p>{e.summary}</p>
-                      <div className="tags">
-                        {e.tags
-                          .split(/[,， ]+/)
-                          .filter(Boolean)
-                          .slice(0, 3)
-                          .map((s, i) => (
-                            <span key={i}>{s}</span>
-                          ))}
+                      <div className="cardFoot">
+                        <small>
+                          {mine ? (
+                            <>
+                              <Clock3 size={14} />
+                              {new Date(lights[e.id]).toLocaleDateString()}
+                            </>
+                          ) : (
+                            <>
+                              <Shell size={14} />
+                              {e.total || 0} 人点亮
+                            </>
+                          )}
+                        </small>
+                        {expired(e) ? (
+                          <small className="red">已过期</small>
+                        ) : (
+                          <small>
+                            查看详情 <ArrowUpRight size={15} />
+                          </small>
+                        )}
                       </div>
                     </a>
-                    <div className="cardFoot">
-                      <small>
-                        {mine ? (
-                          <>
-                            <Clock3 size={14} />
-                            {new Date(lights[e.id]).toLocaleDateString()}
-                          </>
-                        ) : (
-                          <>
-                            <Shell size={14} />
-                            {e.total || 0} 人点亮
-                          </>
-                        )}
-                      </small>
-                      {light(e)}
-                    </div>
+                    {light(e)}
                   </article>
                 );
               })}
@@ -455,6 +603,20 @@ function App() {
       {modal && (
         <Modal
           close={close}
+          actions={
+            modal === "detail" && detail
+              ? light(detail)
+              : submitLabel && (
+                  <button
+                    type="submit"
+                    form="user-form"
+                    className="primary"
+                    disabled={busy}
+                  >
+                    {submitLabel}
+                  </button>
+                )
+          }
           title={
             auth
               ? modal === "register"
@@ -462,17 +624,16 @@ function App() {
                 : "欢迎回来"
               : modal === "password"
                 ? "修改密码"
-                : modal === "account"
-                  ? "个人中心"
-                  : modal === "qr"
-                    ? "关注公众号"
-                    : modal === "report"
-                      ? "反馈资源失效"
-                      : detail?.title || "鸡蛋详情"
+                : modal === "qr"
+                  ? "关注公众号"
+                  : modal === "report"
+                    ? "反馈资源失效"
+                    : detail?.title || "鸡蛋详情"
           }
         >
           {auth && (
             <form
+              id="user-form"
               key={modal}
               onSubmit={(ev) => {
                 ev.preventDefault();
@@ -515,9 +676,6 @@ function App() {
               {modal === "register" && (
                 <small>无需邮箱。请保存密码，当前不支持自助找回。</small>
               )}
-              <button className="primary" disabled={busy}>
-                {modal === "login" ? "登录" : "注册并登录"}
-              </button>
               <button
                 type="button"
                 onClick={() => open(modal === "login" ? "register" : "login")}
@@ -526,38 +684,9 @@ function App() {
               </button>
             </form>
           )}
-          {modal === "account" && (
-            <div className="stack">
-              <h3>{user?.name}</h3>
-              <p>已点亮 {count} 颗鸡蛋</p>
-              <button className="muted" onClick={() => go("mine")}>
-                我的鸡窝
-              </button>
-              {!!user?.admin && (
-                <button className="muted" onClick={() => go("admin")}>
-                  <Settings size={16} />
-                  管理后台
-                </button>
-              )}
-              <button className="muted" onClick={() => open("password")}>
-                修改密码
-              </button>
-              <button
-                onClick={() =>
-                  run(async () => {
-                    await api("auth/logout", {});
-                    setMine({ user: null, lights: {} });
-                    go("home");
-                  })
-                }
-              >
-                <LogOut size={16} />
-                退出登录
-              </button>
-            </div>
-          )}
           {modal === "password" && (
             <form
+              id="user-form"
               onSubmit={(ev) => {
                 ev.preventDefault();
                 const values = Object.fromEntries(
@@ -593,9 +722,6 @@ function App() {
                   autoComplete="new-password"
                 />
               </label>
-              <button className="primary" disabled={busy}>
-                更新密码
-              </button>
             </form>
           )}
           {modal === "qr" && (
@@ -646,7 +772,6 @@ function App() {
                   公众号教程
                 </LinkOut>
               )}
-              {light(detail)}
               <button onClick={() => open(user ? "report" : "login")}>
                 <Flag size={15} />
                 反馈资源失效
@@ -655,6 +780,7 @@ function App() {
           )}
           {modal === "report" && (
             <form
+              id="user-form"
               onSubmit={(ev) => {
                 ev.preventDefault();
                 const note = new FormData(ev.currentTarget).get("note");
@@ -671,9 +797,6 @@ function App() {
                 placeholder="请描述你遇到的问题"
                 name="note"
               />
-              <button className="primary" disabled={busy}>
-                提交反馈
-              </button>
             </form>
           )}
           {error && (

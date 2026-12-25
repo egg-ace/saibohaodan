@@ -20,11 +20,13 @@ export async function api<T = any>(
 export function Modal({
   title,
   className = "",
+  actions,
   close,
   children,
 }: {
   title: string;
   className?: string;
+  actions?: ReactNode;
   close: () => void;
   children: ReactNode;
 }) {
@@ -35,9 +37,22 @@ export function Modal({
         <D.Content
           className={`modal ${className}`}
           aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            if (!actions) return;
+            const field = (
+              event.currentTarget as HTMLElement
+            ).querySelector<HTMLElement>(
+              "form input:not([hidden]), form textarea",
+            );
+            if (field) {
+              event.preventDefault();
+              field.focus({ preventScroll: true });
+            }
+          }}
         >
-          <div className="flex items-center justify-between gap-3 mb-5">
+          <div className="modal-head">
             <D.Title>{title}</D.Title>
+            {actions}
             <D.Close aria-label="关闭">
               <X />
             </D.Close>

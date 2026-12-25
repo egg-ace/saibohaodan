@@ -109,6 +109,7 @@ function EggEditor({
   uploadProps,
   busy,
   error,
+  close,
   save,
 }: {
   row: Row;
@@ -119,6 +120,7 @@ function EggEditor({
   >;
   busy: boolean;
   error: string;
+  close: () => void;
   save: (data: Row) => void;
 }) {
   const [section, select] = useState(0);
@@ -156,8 +158,9 @@ function EggEditor({
       />
     </label>
   );
-  return (
+  const form = (
     <form
+      id="egg-form"
       noValidate
       onSubmit={(ev) => {
         ev.preventDefault();
@@ -186,6 +189,40 @@ function EggEditor({
         });
       }}
     >
+      <div className="editor-options">
+        {error && (
+          <p className="red" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="editor-actions">
+          <label className="status-select">
+            <span>状态</span>
+            <select
+              name="status"
+              aria-label="状态"
+              value={status}
+              onChange={(e) => setStatus(e.target.value as keyof typeof states)}
+            >
+              {Object.entries(states)
+                .filter(([key]) => key !== "deleted")
+                .map(([key, v]) => (
+                  <option key={key} value={key}>
+                    {v}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              name="pinned"
+              defaultChecked={!!row.pinned}
+            />
+            首页置顶
+          </label>
+        </div>
+      </div>
       <div className="editor-switch" role="group" aria-label="鸡蛋信息分组">
         {eggSections.map((label, index) => (
           <button
@@ -274,48 +311,30 @@ function EggEditor({
           </label>
         </section>
       </div>
-      <div className="editor-bottom">
-        {error && (
-          <p className="red" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="editor-actions">
-          <label className="status-select">
-            <span>状态</span>
-            <select
-              name="status"
-              aria-label="状态"
-              value={status}
-              onChange={(e) => setStatus(e.target.value as keyof typeof states)}
-            >
-              {Object.entries(states)
-                .filter(([key]) => key !== "deleted")
-                .map(([key, v]) => (
-                  <option key={key} value={key}>
-                    {v}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              name="pinned"
-              defaultChecked={!!row.pinned}
-            />
-            首页置顶
-          </label>
-          <button disabled={busy} className="primary" type="submit">
-            {status === "draft"
-              ? "保存草稿"
-              : status === "live" && row.status !== "live"
-                ? "发布鸡蛋"
-                : "保存修改"}
-          </button>
-        </div>
-      </div>
     </form>
+  );
+  return (
+    <Modal
+      className="egg-editor"
+      title={row.id ? "编辑鸡蛋" : "新增鸡蛋"}
+      close={close}
+      actions={
+        <button
+          disabled={busy}
+          className="primary"
+          type="submit"
+          form="egg-form"
+        >
+          {status === "draft"
+            ? "保存草稿"
+            : status === "live" && row.status !== "live"
+              ? "发布鸡蛋"
+              : "保存修改"}
+        </button>
+      }
+    >
+      {form}
+    </Modal>
   );
 }
 export default function Admin({
@@ -325,6 +344,7 @@ export default function Admin({
   refresh: () => Promise<void>;
   say: (s: string) => void;
 }) {
+  const importInput = useRef<HTMLInputElement>(null);
   const [data, set] = useState<Panel>(),
     [tab, choose] = useState<Tab>("eggs"),
     [row, edit] = useState<Row | null>(null),
@@ -356,13 +376,77 @@ export default function Admin({
       lock(false);
     }
   }
+  function closeEditor() {
+    if (!busy) {
+      edit(null);
+      warn("");
+    }
+  }
   if (!data) return <p>{error || "正在打开后台…"}</p>;
   const { eggs, users, lights, reports, categories, settings, stores, logs } =
     data;
   const uploadProps = { stores, set: lock, fail: warn };
   return (
     <section className="admin">
-      <h2>窝主管理台</h2>
+      <div className="admin-head">
+        <h2>窝主管理台</h2>
+        {tab === "eggs" && (
+          <button className="primary" onClick={() => edit({ status: "draft" })}>
+            ＋ 新增鸡蛋
+          </button>
+        )}
+        {tab === "categories" && (
+          <button
+            className="primary"
+            onClick={() => edit({ position: categories.length + 1 })}
+          >
+            ＋ 添加分类
+          </button>
+        )}
+        {tab === "settings" && (
+          <button className="primary" onClick={() => edit(settings)}>
+            修改网站设置
+          </button>
+        )}
+        {tab === "backup" && (
+          <div className="backup-actions">
+            <button
+              className="muted"
+              onClick={() => download("nest", { eggs, categories, settings })}
+            >
+              导出资源包
+            </button>
+            <button
+              className="muted"
+              onClick={() => download("lights", lights)}
+            >
+              导出点亮记录
+            </button>
+            <button
+              className="primary"
+              onClick={() => importInput.current?.click()}
+            >
+              导入资源包
+            </button>
+            <input
+              hidden
+              ref={importInput}
+              type="file"
+              accept=".json"
+              onChange={async (ev) => {
+                const file = ev.target.files?.[0];
+                ev.target.value = "";
+                if (file && confirm("已备份当前资源并确认合并？"))
+                  try {
+                    await save("import", JSON.parse(await file.text()));
+                  } catch {
+                    warn("无效的 JSON 文件");
+                  }
+              }}
+            />
+          </div>
+        )}
+      </div>
       <div className="stats flex-wrap">
         {users.length} 个用户 <em />
         {eggs.length} 颗鸡蛋 <em />
@@ -386,12 +470,7 @@ export default function Admin({
       <section className="box stack">
         {tab === "eggs" && (
           <>
-            <button
-              className="primary self-start"
-              onClick={() => edit({ status: "draft" })}
-            >
-              ＋ 新增鸡蛋
-            </button>
+            {!eggs.length && <p>暂无鸡蛋，点击右上角新增鸡蛋。</p>}
             {eggs.map((e) => (
               <div className="line" key={e.id}>
                 <strong>{e.title}</strong>
@@ -423,12 +502,7 @@ export default function Admin({
         )}
         {tab === "categories" && (
           <>
-            <button
-              className="primary self-start"
-              onClick={() => edit({ position: categories.length + 1 })}
-            >
-              ＋ 添加分类
-            </button>
+            {!categories.length && <p>暂无分类</p>}
             {categories.map((c) => (
               <div key={c.id} className="line">
                 <strong>
@@ -444,9 +518,6 @@ export default function Admin({
           <>
             <h3>{settings.title}</h3>
             <p>{settings.notice || "尚未配置公告"}</p>
-            <button className="primary" onClick={() => edit(settings)}>
-              修改网站设置
-            </button>
           </>
         )}
         {tab === "users" &&
@@ -512,67 +583,39 @@ export default function Admin({
               资源包包含分类、全部未删除鸡蛋及网站设置。图片保留地址，原文件请单独备份。导入按
               ID 合并并覆盖同名 ID 的记录。
             </p>
-            <button
-              className="muted"
-              onClick={() => download("nest", { eggs, categories, settings })}
-            >
-              导出资源包
-            </button>
-            <button
-              className="muted"
-              onClick={() => download("lights", lights)}
-            >
-              导出点亮记录（含用户 ID，请妥善保存）
-            </button>
-            <label>
-              导入资源包
-              <input
-                type="file"
-                accept=".json"
-                onChange={async (ev) => {
-                  const file = ev.target.files?.[0];
-                  ev.target.value = "";
-                  if (file && confirm("已备份当前资源并确认合并？"))
-                    try {
-                      await save("import", JSON.parse(await file.text()));
-                    } catch {
-                      warn("无效的 JSON 文件");
-                    }
-                }}
-              />
-            </label>
+            <p>导出的点亮记录含用户 ID，请妥善保存。</p>
           </>
         )}
         {!row && error && <p className="red">{error}</p>}
       </section>
-      {row && (
-        <Modal
-          close={() => {
-            if (!busy) {
-              edit(null);
-              warn("");
+      {row &&
+        (tab === "eggs" ? (
+          <EggEditor
+            row={row}
+            categories={categories}
+            uploadProps={uploadProps}
+            busy={busy}
+            error={error}
+            close={closeEditor}
+            save={(values) => save("eggs", values)}
+          />
+        ) : (
+          <Modal
+            close={closeEditor}
+            title={sections[tab] + "管理"}
+            actions={
+              <button
+                disabled={busy}
+                className="primary"
+                type="submit"
+                form="admin-form"
+              >
+                保存
+              </button>
             }
-          }}
-          className={tab === "eggs" ? "egg-editor" : ""}
-          title={
-            tab === "eggs"
-              ? row.id
-                ? "编辑鸡蛋"
-                : "新增鸡蛋"
-              : sections[tab] + "管理"
-          }
-        >
-          {tab === "eggs" ? (
-            <EggEditor
-              row={row}
-              categories={categories}
-              uploadProps={uploadProps}
-              busy={busy}
-              error={error}
-              save={(values) => save("eggs", values)}
-            />
-          ) : (
+          >
             <form
+              id="admin-form"
               onSubmit={(ev) => {
                 ev.preventDefault();
                 const values: Row = Object.fromEntries(
@@ -645,13 +688,9 @@ export default function Admin({
                 </>
               )}
               {error && <p className="red">{error}</p>}
-              <button disabled={busy} className="primary">
-                保存
-              </button>
             </form>
-          )}
-        </Modal>
-      )}
+          </Modal>
+        ))}
     </section>
   );
 }

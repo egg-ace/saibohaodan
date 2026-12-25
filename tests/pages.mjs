@@ -85,4 +85,41 @@ export async function checkPages(request, origin, cookie) {
   assert.ok((await get("admin/export/lights")).length >= 13);
   await write("light/paging_1", { lit: false }, "PUT");
   assert.equal((await get(path + "&mine=1&page=2")).info.page, 1);
+  const selected = ["paging_3", "paging_24", "paging_3"];
+  const batch = (action, extra = {}) =>
+    write("admin/eggs/batch", { ids: selected, action, ...extra });
+  await batch("hidden");
+  await get("catalog/paging_3", false, 404);
+  await get("catalog/paging_24", false, 404);
+  await get("catalog/paging_2", false);
+  await batch("pin");
+  await batch("move", { category: "vps" });
+  await batch("live");
+  for (const id of new Set(selected)) {
+    const entry = await get("catalog/" + id);
+    assert.equal(entry.category, "vps");
+    assert.equal(entry.pinned, 1);
+    assert.equal(entry.url, "https://example.org/page/" + id.split("_")[1]);
+  }
+  await batch("unpin");
+  await batch("expired");
+  assert.equal((await get("catalog/paging_3")).status, "expired");
+  assert.equal((await get("catalog/paging_3")).pinned, 0);
+  await batch("draft");
+  await get("catalog/paging_3", false, 404);
+  await batch("deleted");
+  await batch("live");
+  await get("catalog/paging_3", false, 404);
+  assert.equal(
+    (await get("admin/panel?section=eggs&q=fixture")).info.total,
+    27,
+  );
+  assert.ok(
+    (await get("admin/export/lights")).some((l) => l.egg === "paging_3"),
+  );
+  assert.ok(
+    (await get("admin/panel?section=logs")).logs.some((l) =>
+      l.action.includes("批量删除（选中 2 颗鸡蛋）"),
+    ),
+  );
 }

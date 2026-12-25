@@ -10,7 +10,7 @@ COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/dist dist
 COPY api api
 COPY migrations migrations
-COPY package.json model.ts ./
+COPY package.json model.ts batch.ts ./
 RUN mkdir -p data/images && chown -R node:node data
 USER node
 EXPOSE 3000

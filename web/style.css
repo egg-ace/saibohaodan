@@ -1220,3 +1220,89 @@ textarea,
 .box[aria-busy="true"] .line {
   opacity: 0.62;
 }
+.batch-bar,
+.egg-check,
+.batch-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.batch-bar {
+  flex-wrap: wrap;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  min-height: 56px;
+  padding-block: 9px;
+}
+.batch-bar span,
+.egg-row:has(:checked) strong {
+  color: var(--yellow);
+}
+.batch-bar > button {
+  color: var(--sub);
+}
+.batch-controls {
+  margin-left: auto;
+  min-width: 0;
+}
+.batch-controls select {
+  background: #10131e;
+  border: 1px solid #3b4053;
+  border-radius: 8px;
+  max-width: 240px;
+  min-width: 0;
+  padding: 7px 10px;
+}
+.batch-controls button {
+  flex: none;
+  padding: 8px 16px;
+}
+.batch-bar .red {
+  color: #ff937f;
+}
+.batch-bar p {
+  width: 100%;
+}
+.egg-check {
+  cursor: pointer;
+  min-height: 32px;
+}
+.egg-row .egg-check {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.egg-check input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  padding: 0;
+  flex: none;
+  accent-color: var(--yellow);
+  cursor: pointer;
+}
+.egg-row small {
+  min-width: 0;
+}
+@media (max-width: 620px) {
+  .batch-bar {
+    gap: 8px;
+    font-size: 13px;
+  }
+  .batch-controls,
+  .egg-row .egg-check {
+    flex-basis: 100%;
+  }
+  .batch-controls select {
+    flex: 1;
+    max-width: none;
+  }
+  .egg-row {
+    gap: 6px 12px;
+  }
+  .egg-row small {
+    margin-right: auto;
+  }
+}

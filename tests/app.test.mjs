@@ -65,6 +65,27 @@ test("账号隔离、管理员权限、资源生命周期和图片", async (t) =
     status: "draft",
   };
   await save("eggs", item);
+  const bulk = "admin/eggs/batch",
+    selection = { ids: [item.id], action: "live" };
+  await call(bulk, b, selection, 403);
+  await call(bulk, a, selection, 403, "https://example.org");
+  for (const invalid of [
+    { ids: [] },
+    { ids: Array(501).fill("test") },
+    { action: "unknown" },
+    { action: "move", category: "missing" },
+  ]) {
+    await call(bulk, a, { ...selection, ...invalid }, 400);
+  }
+  assert.equal(
+    (
+      await call(bulk, a, {
+        ids: [item.id, item.id, "missing"],
+        action: "draft",
+      })
+    ).processed,
+    1,
+  );
   assert.equal((await call("catalog")).eggs.length, 0);
   await call("light/test", b, { lit: true }, 400);
   await save("eggs", { ...item, status: "live" });

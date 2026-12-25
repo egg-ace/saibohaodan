@@ -1,3 +1,4 @@
+import { batchLimit, batchLabels } from "../batch.ts";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
@@ -352,6 +353,58 @@ function upsert(
     )
     .bind(...Object.values(row));
 }
+const batchEggs = z.object({
+  ids: egg.shape.id.array().min(1).max(batchLimit),
+  action: z.union([egg.shape.status, z.enum(["pin", "unpin", "move"])]),
+  category: category.shape.id.optional(),
+});
+app.post("/api/admin/eggs/batch", async (c) => {
+  const db = c.env.DB;
+  const parsed = batchEggs.safeParse(await c.req.json());
+  if (!parsed.success) fail(`请选择 1 至 ${batchLimit} 颗鸡蛋和有效的操作`);
+  const { ids, action, category } = parsed.data;
+  const targets = [...new Set(ids)];
+  let field: "status" | "pinned" | "category",
+    value: string | number,
+    label: string;
+  if (action === "move") {
+    if (!category) fail("请选择目标分类");
+    const dest = await db
+      .prepare("SELECT name FROM categories WHERE id=?")
+      .bind(category)
+      .first<{ name: string }>();
+    if (!dest) fail("目标分类不存在，请刷新后重试");
+    field = "category";
+    value = category;
+    label = "移至分类「" + dest.name + "」";
+  } else {
+    label = batchLabels[action];
+    if (action === "pin" || action === "unpin") {
+      field = "pinned";
+      value = action === "pin" ? 1 : 0;
+    } else {
+      field = "status";
+      value = action;
+    }
+  }
+  // Bind the whole selection as one parameter, even for multiple pages.
+  const [result] = await db.batch([
+    db
+      .prepare(
+        `UPDATE eggs SET ${field}=? WHERE status!='deleted'
+      AND id IN (SELECT value FROM json_each(?))`,
+      )
+      .bind(value, JSON.stringify(targets)),
+    db
+      .prepare("INSERT INTO logs VALUES(?,?,?)")
+      .bind(
+        c.get("member").id,
+        `批量${label}（选中 ${targets.length} 颗鸡蛋）`,
+        Date.now(),
+      ),
+  ]);
+  return c.json({ processed: result.meta.changes });
+});
 app.post("/api/admin/save/:kind", async (c) => {
   const db = c.env.DB,
     kind = c.req.param("kind"),

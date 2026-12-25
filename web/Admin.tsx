@@ -1,3 +1,4 @@
+import { batchLimit, batchLabels } from "../batch.ts";
 import { useState, useEffect, useRef } from "react";
 import { api, Picture, Modal, LinkOut, Pager } from "./ui.tsx";
 import ApiKeys from "./ApiKeys.tsx";
@@ -377,6 +378,201 @@ function LightHistory({ uid, close }: { uid: string; close: () => void }) {
     </Modal>
   );
 }
+function EggList({
+  eggs,
+  categories,
+  disabled,
+  edit,
+  save,
+  lock,
+  done,
+}: {
+  eggs: Panel["eggs"];
+  categories: Panel["categories"];
+  disabled: boolean;
+  edit: (row: Row) => void;
+  save: (row: Row) => void;
+  lock: (busy: boolean) => void;
+  done: (message: string) => void;
+}) {
+  const [selected, select] = useState(new Set<string>());
+  const [choice, choose] = useState("");
+  const [error, warn] = useState("");
+  const count = selected.size;
+  const here = eggs.filter((e) => selected.has(e.id)).length;
+  const elsewhere = count - here;
+  const names = new Map(categories.map((c) => [c.id, c.name]));
+  function change(ids: string[], checked: boolean) {
+    const next = new Set(selected);
+    for (const id of ids) checked ? next.add(id) : next.delete(id);
+    if (next.size > batchLimit) {
+      warn(`每次最多处理 ${batchLimit} 颗鸡蛋，请先处理已选项。`);
+      return;
+    }
+    warn("");
+    select(next);
+    if (!next.size) choose("");
+  }
+  async function apply() {
+    if (disabled || !choice || !count) return;
+    const [action, category] = choice.split(":");
+    const label = category
+      ? "移至分类「" + names.get(category) + "」"
+      : batchLabels[action as keyof typeof batchLabels];
+    const pages = elsewhere ? `，其他页 ${elsewhere} 颗` : "";
+    const note =
+      action === "deleted"
+        ? "\n删除后无法在后台恢复，历史点亮记录会保留。"
+        : "";
+    if (
+      !confirm(
+        `确认对选中的 ${count} 颗鸡蛋执行「${label}」？\n本页 ${here} 颗${pages}。${note}`,
+      )
+    )
+      return;
+    lock(true);
+    warn("");
+    try {
+      const { processed } = await api<{ processed: number }>(
+        "admin/eggs/batch",
+        { ids: [...selected], action, category },
+      );
+      select(new Set());
+      choose("");
+      done(
+        `已处理 ${processed} 颗鸡蛋` +
+          (processed < count
+            ? `，另有 ${count - processed} 颗已删除或不存在`
+            : ""),
+      );
+    } catch (e) {
+      warn((e as Error).message);
+    } finally {
+      lock(false);
+    }
+  }
+  return (
+    <>
+      {(eggs.length > 0 || count > 0) && (
+        <div className="batch-bar">
+          <label className="egg-check">
+            <input
+              type="checkbox"
+              checked={here > 0 && here === eggs.length}
+              ref={(el) => {
+                if (el) el.indeterminate = here > 0 && here < eggs.length;
+              }}
+              disabled={disabled || !eggs.length}
+              onChange={(ev) =>
+                change(
+                  eggs.map((e) => e.id),
+                  ev.target.checked,
+                )
+              }
+            />
+            全选本页
+          </label>
+          {count > 0 ? (
+            <>
+              <span aria-live="polite">已选 {count} 颗</span>
+              <button
+                disabled={disabled}
+                onClick={() => change([...selected], false)}
+              >
+                清空选择
+              </button>
+              <div className="batch-controls">
+                <select
+                  aria-label="批量操作"
+                  value={choice}
+                  disabled={disabled}
+                  onChange={(ev) => choose(ev.target.value)}
+                >
+                  <option value="" disabled>
+                    批量操作
+                  </option>
+                  {Object.entries(batchLabels)
+                    .filter(([key]) => key !== "deleted")
+                    .map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  <optgroup label="更改分类">
+                    {categories.map((c) => (
+                      <option key={c.id} value={"move:" + c.id}>
+                        移至「{c.name}」{c.hidden ? "（隐藏）" : ""}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <option value="deleted">删除</option>
+                </select>
+                <button
+                  className={choice === "deleted" ? "muted red" : "primary"}
+                  disabled={disabled || !choice}
+                  onClick={apply}
+                >
+                  {choice === "deleted" ? "确认删除" : "执行"}
+                </button>
+              </div>
+            </>
+          ) : (
+            <small>可跨页多选</small>
+          )}
+          {error && (
+            <p className="red" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
+      {eggs.map((e) => (
+        <div className="line egg-row" key={e.id}>
+          <label className="egg-check">
+            <input
+              type="checkbox"
+              disabled={disabled}
+              checked={selected.has(e.id)}
+              onChange={(ev) => change([e.id], ev.target.checked)}
+            />
+            <strong>{e.title}</strong>
+          </label>
+          <small>
+            {e.pinned ? "置顶 · " : ""}
+            {names.get(e.category)} · {states[e.status]} · {e.total} 人点亮
+          </small>
+          {!count && (
+            <div className="flex gap-4">
+              <button disabled={disabled} onClick={() => edit(e)}>
+                编辑
+              </button>
+              <button
+                disabled={disabled}
+                onClick={() =>
+                  save({
+                    ...e,
+                    status: e.status === "live" ? "expired" : "live",
+                  })
+                }
+              >
+                {e.status === "live" ? "标记失效" : "发布"}
+              </button>
+              <button
+                disabled={disabled}
+                onClick={() =>
+                  confirm("删除该鸡蛋？历史记录仍保留在数据库中。") &&
+                  save({ ...e, status: "deleted" })
+                }
+              >
+                删除
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
+    </>
+  );
+}
 export default function Admin({
   refresh,
   say,
@@ -421,6 +617,7 @@ export default function Admin({
             signal,
           );
           if (!signal.aborted) {
+            warn("");
             set(d);
             setPage(d.info.page);
           }
@@ -516,6 +713,7 @@ export default function Admin({
             <button
               key={k}
               ref={tab === k ? selectedTab : undefined}
+              disabled={busy}
               className={tab === k ? "active" : ""}
               onClick={() => {
                 setPage(1);
@@ -531,7 +729,7 @@ export default function Admin({
         {tab === "eggs" && (
           <button
             className="primary"
-            disabled={!ready}
+            disabled={!ready || busy}
             onClick={() => edit({ status: "draft" })}
           >
             ＋ 新增鸡蛋
@@ -601,6 +799,7 @@ export default function Admin({
           <div className="admin-search">
             <input
               type="search"
+              disabled={busy}
               maxLength={300}
               value={q}
               aria-label={"搜索" + sections[tab]}
@@ -627,33 +826,20 @@ export default function Admin({
             {tab === "eggs" && (
               <>
                 {!eggs.length && !q && <p>暂无鸡蛋，点击右上角新增鸡蛋。</p>}
-                {eggs.map((e) => (
-                  <div className="line" key={e.id}>
-                    <strong>{e.title}</strong>
-                    <small>
-                      {states[e.status]} · {e.total} 人点亮
-                    </small>
-                    <button onClick={() => edit(e)}>编辑</button>
-                    <button
-                      onClick={() =>
-                        save(tab, {
-                          ...e,
-                          status: e.status === "live" ? "expired" : "live",
-                        })
-                      }
-                    >
-                      {e.status === "live" ? "标记失效" : "发布"}
-                    </button>
-                    <button
-                      onClick={() =>
-                        confirm("删除该鸡蛋？历史记录仍保留在数据库中。") &&
-                        save(tab, { ...e, status: "deleted" })
-                      }
-                    >
-                      删除
-                    </button>
-                  </div>
-                ))}
+                <EggList
+                  key={q}
+                  eggs={eggs}
+                  categories={categories}
+                  disabled={busy || loading || !!error}
+                  edit={edit}
+                  save={(e) => save("eggs", e)}
+                  lock={lock}
+                  done={(message) => {
+                    reload((n) => n + 1);
+                    refresh();
+                    say(message);
+                  }}
+                />
               </>
             )}
             {tab === "categories" && (
@@ -737,7 +923,7 @@ export default function Admin({
               <Pager
                 info={info}
                 label="管理列表分页"
-                disabled={loading}
+                disabled={loading || busy}
                 onChange={(n, per) => {
                   setPage(n);
                   setSize(per);

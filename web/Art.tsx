@@ -159,3 +159,35 @@ export function Scene() {
     </div>
   );
 }
+
+// Highlights follow the asymmetrical shell, independent of its rendered size.
+export function ShellPolish() {
+  return (
+    <svg
+      className="shell-polish"
+      viewBox="0 0 320 390"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      <g fill="none" stroke="currentColor" strokeLinecap="round">
+        <path d="M49 111Q61 88 76 72" strokeWidth="6" opacity=".42" />
+        <path d="M85 62l5-5" strokeWidth="4" opacity=".55" />
+        <path d="M239 346q32-22 46-52" strokeWidth="3" opacity=".3" />
+      </g>
+      <g fill="currentColor">
+        <path d="M232 79l2 7 7 2-7 2-2 7-2-7-7-2 7-2zM82 106l1.5 5 5 1.5-5 1.5-1.5 5-1.5-5-5-1.5 5-1.5z" />
+        <circle cx="216" cy="72" r="2.5" />
+        <circle cx="72" cy="126" r="1.7" />
+        <g opacity=".28">
+          <circle cx="35" cy="287" r="5" />
+          <circle cx="47" cy="297" r="2.5" />
+          <circle cx="35" cy="269" r="2.5" />
+          <circle cx="56" cy="308" r="4" />
+          <circle cx="288" cy="267" r="3" />
+          <circle cx="296" cy="253" r="4.5" />
+          <circle cx="286" cy="244" r="1.8" />
+        </g>
+      </g>
+    </svg>
+  );
+}

@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { createRoot } from "react-dom/client";
-import { motion, MotionConfig } from "motion/react";
+import { SortMenu } from "./SortMenu.tsx";
 import {
   Zap,
   Monitor,
@@ -20,7 +20,6 @@ import {
   BookOpen,
   ArrowUpRight,
   MessageCircle,
-  SlidersHorizontal,
   Check,
   LogOut,
   KeyRound,
@@ -33,7 +32,7 @@ import {
 import { expired } from "./expired.ts";
 import { type Feed, type Egg, type Member } from "../model.ts";
 import { api, Modal, Picture, LinkOut, Pager } from "./ui.tsx";
-import { Chick, Scene } from "./Art.tsx";
+import { Chick, Scene, ShellPolish } from "./Art.tsx";
 import "./style.css";
 const Admin = lazy(() => import("./Admin.tsx"));
 const icons: Record<string, typeof Zap> = {
@@ -43,6 +42,7 @@ const icons: Record<string, typeof Zap> = {
   domain: Globe2,
   github: GitBranch,
 };
+const litMessage = "点亮成功，鸡窝里多了一颗金蛋！";
 const initial: Feed = {
   user: null,
   info: { page: 1, pages: 1, size: 12, total: 0 },
@@ -154,6 +154,7 @@ function App() {
   const [page, setPage] = useState(1),
     [size, setSize] = useState(12),
     [revision, reload] = useState(0);
+  const [spark, celebrate] = useState("");
   const [shared, setShared] = useState<Egg>();
   const listTop = useRef<HTMLDivElement>(null);
   const lastQuery = useRef("");
@@ -312,14 +313,28 @@ function App() {
       lock(false);
     }
   }
+  useEffect(() => {
+    if (!spark) return;
+    const timer = window.setTimeout(() => celebrate(""), 1300);
+    return () => window.clearTimeout(timer);
+  }, [spark]);
   function toggle(e: Egg) {
     if (!user) return open("login");
     const lit = !e.litAt;
     void run(async () => {
       await api("light/" + e.id, { lit }, "PUT");
+      // Start the effect on acknowledgement, before the next catalog fetch.
+      const litAt = lit ? Date.now() : null;
+      setCatalog((old) => ({
+        ...old,
+        eggs: old.eggs.map((item) =>
+          item.id === e.id ? { ...item, litAt } : item,
+        ),
+      }));
+      celebrate(lit ? e.id : "");
       refresh();
       if (modal) close();
-      say(lit ? "点亮成功，鸡窝里多了一颗金蛋！" : "已取消点亮");
+      say(lit ? litMessage : "已取消点亮");
     });
   }
   function light(e: Egg) {
@@ -328,20 +343,11 @@ function App() {
       <button
         disabled={busy || state === "loading" || (!active && expired(e))}
         className={"light " + (active ? "on" : "")}
+        aria-pressed={active}
         onClick={() => toggle(e)}
         title={active ? "取消点亮" : "领取后手动点亮"}
       >
-        {active ? (
-          <motion.img
-            key="gold"
-            initial={{ scale: 0.4, rotate: -22 }}
-            animate={{ scale: 1, rotate: 0 }}
-            src="/egg.svg"
-            alt=""
-          />
-        ) : (
-          <Shell size={17} />
-        )}
+        {active ? <img src="/egg.svg" alt="" /> : <Shell size={17} />}
         {active ? "已点亮" : expired(e) ? "已过期" : "点亮鸡蛋"}
       </button>
     );
@@ -535,33 +541,28 @@ function App() {
                 {mine ? "点亮记录" : cat ? name(cat) : "鸡蛋广场"}{" "}
                 <small>{info.total}</small>
               </h2>
-              <label className="sort">
-                <SlidersHorizontal size={15} />
-                <select
-                  aria-label="筛选排序"
-                  value={sort}
-                  onChange={(e) => {
-                    order(e.target.value);
-                    setPage(1);
-                  }}
-                >
-                  <option value="new">{mine ? "最近点亮" : "最新发布"}</option>
-                  <option value="hot">最多点亮</option>
-                  <option value="valid">仅看有效</option>
-                  <option value="expired">已过期</option>
-                  {!mine && <option value="unlit">未点亮</option>}
-                </select>
-                <ChevronDown size={15} />
-              </label>
+              <SortMenu
+                mine={mine}
+                value={sort}
+                onChange={(key) => {
+                  order(key);
+                  setPage(1);
+                }}
+              />
             </div>
-            <section
-              aria-busy={state === "loading"}
-              className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-            >
+            <section aria-busy={state === "loading"} className="grid egg-grid">
               {eggs.map((e) => {
                 const Icon = icons[e.category] || Layers;
                 return (
-                  <article key={e.id} className={e.litAt ? "gold" : ""}>
+                  <article
+                    data-category={e.category}
+                    key={e.id}
+                    className={[
+                      "egg-card",
+                      e.litAt ? "gold" : "",
+                      spark === e.id ? "is-lighting" : "",
+                    ].join(" ")}
+                  >
                     <a
                       className="card-link"
                       href={"#egg/" + e.id}
@@ -570,31 +571,30 @@ function App() {
                         open("detail");
                       }}
                     >
-                      <div className="cardBody">
-                        <div className="card-heading">
-                          <div className={"icon " + e.category}>
-                            <Picture
-                              src={e.image}
-                              fallback={<Icon size={23} />}
-                            />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <h3>{e.title}</h3>
-                            <small>
-                              {name(e.category)} {e.pinned ? " · 置顶" : ""}
-                            </small>
-                          </div>
-                        </div>
+                      <ShellPolish />
+                      <div className={"icon " + e.category}>
+                        <Picture src={e.image} fallback={<Icon size={26} />} />
+                      </div>
+                      <small className="egg-kind">
+                        <span>
+                          {name(e.category)}
+                          {e.pinned ? " · 置顶" : ""}
+                        </span>
+                      </small>
+                      <div className="egg-copy">
+                        <h3 title={e.title}>{e.title}</h3>
                         <p>{e.summary}</p>
-                        <div className="tags">
-                          {e.tags
-                            .split(/[,， ]+/)
-                            .filter(Boolean)
-                            .slice(0, 3)
-                            .map((s, i) => (
-                              <span key={i}>{s}</span>
-                            ))}
-                        </div>
+                        {e.tags.trim() && (
+                          <div className="tags">
+                            {e.tags
+                              .split(/[,， ]+/)
+                              .filter(Boolean)
+                              .slice(0, 3)
+                              .map((s, i) => (
+                                <span key={i}>{s}</span>
+                              ))}
+                          </div>
+                        )}
                       </div>
                       <div className="cardFoot">
                         <small>
@@ -620,6 +620,16 @@ function App() {
                       </div>
                     </a>
                     {light(e)}
+                    {spark === e.id && (
+                      <span className="egg-burst" aria-hidden="true">
+                        {Array.from({ length: 12 }, (_, i) => (
+                          <i
+                            key={i}
+                            style={{ transform: "rotate(" + i * 30 + "deg)" }}
+                          />
+                        ))}
+                      </span>
+                    )}
                   </article>
                 );
               })}
@@ -876,14 +886,13 @@ function App() {
       )}
       {notice && (
         <div role="status" className="toast">
+          {notice === litMessage && (
+            <img className="prize-pop" src="/egg.svg" alt="" />
+          )}
           {notice}
         </div>
       )}
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(
-  <MotionConfig reducedMotion="user">
-    <App />
-  </MotionConfig>,
-);
+createRoot(document.getElementById("root")!).render(<App />);

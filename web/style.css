@@ -559,7 +559,7 @@ footer {
   overflow-wrap: anywhere;
 }
 .modal-head,
-.admin-head,
+.admin-toolbar,
 .backup-actions {
   display: flex;
   gap: 12px;
@@ -577,22 +577,35 @@ footer {
   top: 0;
   z-index: 1;
 }
-.modal-head h2,
-.admin-head h2 {
+.modal-head h2 {
   margin-right: auto;
   min-width: 0;
 }
 .modal-head button,
-.admin-head button {
+.admin-toolbar button {
   flex: none;
 }
-.admin-head,
 .backup-actions {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
-.admin-head {
-  min-height: 40px;
+.admin-toolbar {
+  margin-block: 24px;
+}
+.admin-toolbar .cats {
+  flex: 1;
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+@media (max-width: 960px) {
+  .admin-toolbar {
+    flex-wrap: wrap;
+  }
+  .backup-actions {
+    flex-basis: 100%;
+  }
 }
 .stack,
 form,
@@ -793,7 +806,7 @@ textarea,
     font-size: 18px;
   }
   .modal-head .primary,
-  .admin-head button {
+  .admin-toolbar button {
     padding: 9px 12px;
   }
   .backup-actions button {
@@ -806,7 +819,7 @@ textarea,
   .line {
     gap: 12px;
   }
-  .admin .cats {
+  .admin-toolbar {
     margin: 0;
   }
 }
@@ -975,7 +988,9 @@ textarea,
   padding: 7px 10px;
 }
 .editor-options {
-  padding: 0 var(--pad) 14px;
+  background: #141724;
+  border-top: 1px solid var(--line);
+  padding: 12px var(--pad);
 }
 .editor-options .red {
   margin-bottom: 8px;
@@ -999,7 +1014,8 @@ textarea,
   height: 16px;
   accent-color: var(--yellow);
 }
-.egg-editor .modal-head .primary {
+.editor-actions .primary {
+  margin-left: auto;
   min-width: 110px;
 }
 @media (max-width: 620px) {
@@ -1020,7 +1036,7 @@ textarea,
   .editor-actions .status-select span {
     display: none;
   }
-  .egg-editor .modal-head .primary {
+  .editor-actions .primary {
     min-width: 0;
     padding-inline: 12px;
   }
@@ -1035,7 +1051,7 @@ textarea,
     font-size: 14px;
   }
   .editor-options {
-    padding-bottom: 11px;
+    padding-block: 11px;
   }
 }
 @media (max-width: 360px) {
@@ -1046,7 +1062,7 @@ textarea,
   .editor-actions label {
     gap: 5px;
   }
-  .egg-editor .modal-head .primary {
+  .editor-actions .primary {
     padding-inline: 8px;
   }
 }
@@ -1055,7 +1071,7 @@ textarea,
     padding-block: 6px;
   }
   .editor-options {
-    padding-bottom: 6px;
+    padding-block: 6px;
   }
   .editor-switch button {
     padding-block: 4px;
@@ -1073,7 +1089,7 @@ textarea,
     gap: 7px;
   }
   .editor-options {
-    padding-bottom: 7px;
+    padding-block: 7px;
   }
   .editor-switch button {
     padding-block: 5px;

@@ -160,7 +160,6 @@ function EggEditor({
   );
   const form = (
     <form
-      id="egg-form"
       noValidate
       onSubmit={(ev) => {
         ev.preventDefault();
@@ -189,40 +188,6 @@ function EggEditor({
         });
       }}
     >
-      <div className="editor-options">
-        {error && (
-          <p className="red" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="editor-actions">
-          <label className="status-select">
-            <span>状态</span>
-            <select
-              name="status"
-              aria-label="状态"
-              value={status}
-              onChange={(e) => setStatus(e.target.value as keyof typeof states)}
-            >
-              {Object.entries(states)
-                .filter(([key]) => key !== "deleted")
-                .map(([key, v]) => (
-                  <option key={key} value={key}>
-                    {v}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              name="pinned"
-              defaultChecked={!!row.pinned}
-            />
-            首页置顶
-          </label>
-        </div>
-      </div>
       <div className="editor-switch" role="group" aria-label="鸡蛋信息分组">
         {eggSections.map((label, index) => (
           <button
@@ -311,6 +276,47 @@ function EggEditor({
           </label>
         </section>
       </div>
+      <div className="editor-options">
+        {error && (
+          <p className="red" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="editor-actions">
+          <label className="status-select">
+            <span>状态</span>
+            <select
+              name="status"
+              aria-label="状态"
+              value={status}
+              onChange={(e) => setStatus(e.target.value as keyof typeof states)}
+            >
+              {Object.entries(states)
+                .filter(([key]) => key !== "deleted")
+                .map(([key, v]) => (
+                  <option key={key} value={key}>
+                    {v}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              name="pinned"
+              defaultChecked={!!row.pinned}
+            />
+            首页置顶
+          </label>
+          <button disabled={busy} className="primary" type="submit">
+            {status === "draft"
+              ? "保存草稿"
+              : status === "live" && row.status !== "live"
+                ? "发布鸡蛋"
+                : "保存修改"}
+          </button>
+        </div>
+      </div>
     </form>
   );
   return (
@@ -318,20 +324,6 @@ function EggEditor({
       className="egg-editor"
       title={row.id ? "编辑鸡蛋" : "新增鸡蛋"}
       close={close}
-      actions={
-        <button
-          disabled={busy}
-          className="primary"
-          type="submit"
-          form="egg-form"
-        >
-          {status === "draft"
-            ? "保存草稿"
-            : status === "live" && row.status !== "live"
-              ? "发布鸡蛋"
-              : "保存修改"}
-        </button>
-      }
     >
       {form}
     </Modal>
@@ -388,8 +380,28 @@ export default function Admin({
   const uploadProps = { stores, set: lock, fail: warn };
   return (
     <section className="admin">
-      <div className="admin-head">
-        <h2>窝主管理台</h2>
+      <h2>窝主管理台</h2>
+      <div className="stats flex-wrap">
+        {users.length} 个用户 <em />
+        {eggs.length} 颗鸡蛋 <em />
+        {lights.length} 次点亮 <em />
+        {reports.filter((r) => !r.done).length} 条待处理
+      </div>
+      <div className="admin-toolbar">
+        <div className="cats">
+          {(Object.keys(sections) as Tab[]).map((k) => (
+            <button
+              key={k}
+              className={tab === k ? "active" : ""}
+              onClick={() => {
+                choose(k);
+                warn("");
+              }}
+            >
+              {sections[k]}
+            </button>
+          ))}
+        </div>
         {tab === "eggs" && (
           <button className="primary" onClick={() => edit({ status: "draft" })}>
             ＋ 新增鸡蛋
@@ -446,26 +458,6 @@ export default function Admin({
             />
           </div>
         )}
-      </div>
-      <div className="stats flex-wrap">
-        {users.length} 个用户 <em />
-        {eggs.length} 颗鸡蛋 <em />
-        {lights.length} 次点亮 <em />
-        {reports.filter((r) => !r.done).length} 条待处理
-      </div>
-      <div className="cats my-6">
-        {(Object.keys(sections) as Tab[]).map((k) => (
-          <button
-            key={k}
-            className={tab === k ? "active" : ""}
-            onClick={() => {
-              choose(k);
-              warn("");
-            }}
-          >
-            {sections[k]}
-          </button>
-        ))}
       </div>
       <section className="box stack">
         {tab === "eggs" && (

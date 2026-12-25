@@ -1,9 +1,10 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { throttle } from "./rate.ts";
 import { keyAdmin, openApi } from "./open.ts";
+import { feed, singleEgg, adminPage, lightPage } from "./pages.ts";
 import { auth } from "./auth.ts";
 import {
   category,
@@ -33,7 +34,8 @@ export type Env = {
     get(key: string): Promise<{ body: BodyInit } | null>;
   };
 };
-const app = new Hono<{ Bindings: Env; Variables: { member: Member } }>();
+type AppEnv = { Bindings: Env; Variables: { member: Member } };
+const app = new Hono<AppEnv>();
 export default app;
 function fail(
   message: string,
@@ -77,29 +79,46 @@ const list = async (db: Env["DB"], sql: string, ...args: string[]) =>
       .all()
   ).results;
 const visible = "e.status IN ('live','expired') AND c.hidden=0";
-async function catalog(db: Env["DB"], admin = false) {
+async function resourceBundle(db: Env["DB"]) {
   const [categories, eggs, settings] = await Promise.all([
+    list(db, "SELECT * FROM categories ORDER BY position,name"),
     list(
       db,
-      "SELECT * FROM categories " +
-        (admin ? "" : "WHERE hidden=0") +
-        " ORDER BY position,name",
-    ),
-    list(
-      db,
-      "SELECT e.*,coalesce((SELECT total FROM light_counts WHERE egg=e.id),0) AS total FROM eggs e JOIN categories c ON e.category=c.id WHERE " +
-        (admin ? "e.status!='deleted'" : visible) +
-        " ORDER BY e.pinned DESC,e.created DESC",
+      `SELECT e.*,coalesce(t.total,0) AS total FROM eggs e
+      LEFT JOIN light_counts t ON t.egg=e.id WHERE e.status!='deleted'
+      ORDER BY e.pinned DESC,e.created DESC,e.id`,
     ),
     db.prepare("SELECT * FROM settings WHERE id=1").first(),
   ]);
   return { categories, eggs, settings };
 }
+async function currentUser(c: Context<AppEnv>) {
+  if (!c.req.header("cookie")) return null;
+  const session = await auth(c.env).api.getSession({
+    headers: c.req.raw.headers,
+  });
+  const member =
+    session &&
+    (await c.env.DB.prepare(
+      "SELECT id,name,admin,disabled FROM user WHERE id=?",
+    )
+      .bind(session.user.id)
+      .first<Member>());
+  return member && !member.disabled ? member : null;
+}
+// These responses include personal progress. Keep the private, no-store headers.
 app.get("/api/catalog", async (c) =>
-  c.json(await catalog(c.env.DB), 200, {
-    "Cache-Control": "public, max-age=30, must-revalidate",
-  }),
+  c.json(await feed(c.env.DB, c.req.query(), await currentUser(c))),
 );
+app.get("/api/catalog/:id", async (c) => {
+  const row = await singleEgg(
+    c.env.DB,
+    c.req.param("id"),
+    await currentUser(c),
+  );
+  if (!row) fail("鸡蛋不存在或已下架", 404);
+  return c.json(row);
+});
 const types: Record<string, string> = {
   jpg: "image/jpeg",
   webp: "image/webp",
@@ -175,16 +194,7 @@ app.post("/api/auth/:mode", async (c) => {
   return c.json({ ok: true });
 });
 app.use("/api/*", async (c, next) => {
-  const session = await auth(c.env).api.getSession({
-    headers: c.req.raw.headers,
-  });
-  const member =
-    session &&
-    (await c.env.DB.prepare(
-      "SELECT id,name,admin,disabled FROM user WHERE id=?",
-    )
-      .bind(session.user.id)
-      .first<Member>());
+  const member = await currentUser(c);
   if (!member || member.disabled) {
     if (c.req.path === "/api/me") return c.json({ user: null, lights: {} });
     fail("请登录有效账号", 401);
@@ -213,6 +223,7 @@ app.post("/api/password", async (c) => {
 });
 app.get("/api/me", async (c) => {
   const user = c.get("member");
+  if (c.req.query("profile") === "1") return c.json({ user });
   const rows = await list(
     c.env.DB,
     "SELECT egg,created FROM lights WHERE uid=?",
@@ -272,10 +283,26 @@ app.use("/api/admin/*", async (c, next) => {
   await next();
 });
 app.route("/api/admin/keys", keyAdmin);
+app.get("/api/admin/lights", async (c) =>
+  c.json(await lightPage(c.env.DB, c.req.query())),
+);
+app.get("/api/admin/export/resources", async (c) => {
+  c.header("Content-Disposition", 'attachment; filename="nest.json"');
+  return c.json(await resourceBundle(c.env.DB));
+});
+app.get("/api/admin/export/lights", async (c) => {
+  c.header("Content-Disposition", 'attachment; filename="lights.json"');
+  return c.json(
+    await list(c.env.DB, "SELECT * FROM lights ORDER BY created DESC,uid,egg"),
+  );
+});
 app.get("/api/admin/panel", async (c) => {
+  if (c.req.query("section") !== undefined)
+    return c.json(await adminPage(c.env, c.req.query()));
+  // Preserve the original, unpaged response for existing backup clients.
   const db = c.env.DB;
   const [base, users, lights, reports, logs] = await Promise.all([
-    catalog(db, true),
+    resourceBundle(db),
     list(
       db,
       "SELECT id,name,admin,disabled,(SELECT count(*) FROM lights WHERE uid=user.id) AS total FROM user ORDER BY createdAt DESC",

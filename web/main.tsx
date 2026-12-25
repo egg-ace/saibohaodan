@@ -31,8 +31,8 @@ import {
   Clock3,
 } from "lucide-react";
 import { expired } from "./expired.ts";
-import { type Catalog, type Egg, type Mine } from "../model.ts";
-import { api, Modal, Picture, LinkOut } from "./ui.tsx";
+import { type Feed, type Egg, type Member } from "../model.ts";
+import { api, Modal, Picture, LinkOut, Pager } from "./ui.tsx";
 import { Chick, Scene } from "./Art.tsx";
 import "./style.css";
 const Admin = lazy(() => import("./Admin.tsx"));
@@ -43,7 +43,9 @@ const icons: Record<string, typeof Zap> = {
   domain: Globe2,
   github: GitBranch,
 };
-const initial: Catalog = {
+const initial: Feed = {
+  user: null,
+  info: { page: 1, pages: 1, size: 12, total: 0 },
   eggs: [],
   categories: [],
   settings: { title: "赛博薅蛋的鸡窝", notice: "", qr: "", logo: "", id: 1 },
@@ -147,9 +149,14 @@ function AccountMenu({
   );
 }
 function App() {
-  const [catalog, setCatalog] = useState(initial),
-    [{ user, lights }, setMine] = useState<Mine>({ user: null, lights: {} });
-  const { categories, eggs, settings } = catalog;
+  const [catalog, setCatalog] = useState(initial);
+  const { categories, eggs, settings, user, info } = catalog;
+  const [page, setPage] = useState(1),
+    [size, setSize] = useState(12),
+    [revision, reload] = useState(0);
+  const [shared, setShared] = useState<Egg>();
+  const listTop = useRef<HTMLDivElement>(null);
+  const lastQuery = useRef("");
   const [tab, setTab] = useState("home"),
     [cat, filter] = useState(""),
     [q, search] = useState(""),
@@ -161,7 +168,8 @@ function App() {
     [busy, lock] = useState(false),
     [state, status] = useState("loading");
   const mine = tab === "mine",
-    detail = eggs.find((e) => e.id === id),
+    detail =
+      eggs.find((e) => e.id === id) ?? (shared?.id === id ? shared : undefined),
     auth = modal === "login" || modal === "register";
   const submitLabel = (
     {
@@ -171,28 +179,24 @@ function App() {
       report: "提交反馈",
     } as Record<string, string>
   )[modal];
-  const count = eggs.filter((e) => lights[e.id]).length;
-  const progress = eggs.length ? Math.round((count * 100) / eggs.length) : 0;
-  const list = eggs.filter(
-    (e) =>
-      (!cat || cat === e.category) &&
-      (!mine || lights[e.id]) &&
-      [e.title, e.summary, e.tags, e.details]
-        .join(" ")
-        .toLowerCase()
-        .includes(q.trim().toLowerCase()) &&
-      (sort !== "valid" || !expired(e)) &&
-      (sort !== "expired" || expired(e)) &&
-      (sort !== "unlit" || !lights[e.id]),
-  );
-  if (sort === "hot") list.sort((a, b) => (b.total || 0) - (a.total || 0));
-  else if (mine) list.sort((a, b) => lights[b.id] - lights[a.id]);
+  const count = categories.reduce((n, c) => n + c.lit, 0);
+  const total = categories.reduce((n, c) => n + c.total, 0);
+  const progress = total ? Math.round((count * 100) / total) : 0;
   function open(v = "") {
     warn("");
     show(v);
   }
   function go(v: string) {
     if (!user && v === "mine") return open("login");
+    if (v !== tab) {
+      status("loading");
+      setCatalog((old) => ({
+        ...old,
+        eggs: [],
+        info: { page: 1, pages: 1, size, total: 0 },
+      }));
+    }
+    setPage(1);
     setTab(v);
     filter("");
     search("");
@@ -200,23 +204,50 @@ function App() {
     open();
     window.scrollTo(0, 0);
   }
-  async function refresh(bypass = true) {
-    try {
-      const [data, me] = await Promise.all([
-        api<Catalog>(bypass ? "catalog?refresh=" + Date.now() : "catalog"),
-        api<Mine>("me"),
-      ]);
-      setCatalog(data);
-      document.title = data.settings.title;
-      setMine(me);
-      status("ok");
-    } catch {
-      status("error");
-    }
+  function refresh() {
+    reload((n) => n + 1);
   }
   useEffect(() => {
-    void refresh(false);
-  }, []);
+    const controller = new AbortController();
+    const signal = controller.signal;
+    status("loading");
+    const timer = window.setTimeout(
+      async () => {
+        lastQuery.current = q;
+        const params = new URLSearchParams({
+          page: String(page),
+          size: String(size),
+          category: cat,
+          q,
+          sort,
+          mine: mine ? "1" : "0",
+        });
+        try {
+          const data = await api<Feed>(
+            "catalog?" + params,
+            undefined,
+            "GET",
+            signal,
+          );
+          if (signal.aborted) return;
+          if (!data.user && (mine || tab === "admin")) {
+            go("home");
+          }
+          setCatalog(data);
+          setPage(data.info.page);
+          document.title = data.settings.title;
+          status("ok");
+        } catch {
+          if (!signal.aborted) status("error");
+        }
+      },
+      q && lastQuery.current !== q ? 250 : 0,
+    );
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [page, size, cat, q, sort, tab, revision]);
   useEffect(() => {
     if (notice) {
       const t = setTimeout(() => say(""), 2700);
@@ -230,7 +261,10 @@ function App() {
         return;
       }
       const key = location.hash.slice(5);
-      if (location.hash.startsWith("#egg/") && eggs.some((e) => e.id === key)) {
+      if (
+        location.hash.startsWith("#egg/") &&
+        /^[A-Za-z0-9_-]{1,64}$/.test(key)
+      ) {
         select(key);
         open("detail");
       }
@@ -238,8 +272,30 @@ function App() {
     route();
     window.addEventListener("hashchange", route);
     return () => window.removeEventListener("hashchange", route);
-  }, [state]);
+  }, []);
+  useEffect(() => {
+    if (!id || modal !== "detail" || eggs.some((e) => e.id === id)) return;
+    const controller = new AbortController();
+    api<Egg>(
+      "catalog/" + encodeURIComponent(id),
+      undefined,
+      "GET",
+      controller.signal,
+    )
+      .then((e) => {
+        if (!controller.signal.aborted) setShared(e);
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          close();
+          say(err.message);
+        }
+      });
+    return () => controller.abort();
+  }, [id, modal, eggs, user?.id]);
   function close() {
+    select("");
+    setShared(undefined);
     open();
     history.replaceState(null, "", location.pathname);
   }
@@ -258,30 +314,19 @@ function App() {
   }
   function toggle(e: Egg) {
     if (!user) return open("login");
-    const lit = !lights[e.id];
+    const lit = !e.litAt;
     void run(async () => {
       await api("light/" + e.id, { lit }, "PUT");
-      const next = { ...lights };
-      if (lit) next[e.id] = Date.now();
-      else delete next[e.id];
-      setMine({ user, lights: next });
-      setCatalog((old) => ({
-        ...old,
-        eggs: old.eggs.map((row) =>
-          row.id === e.id
-            ? { ...row, total: Math.max(0, (row.total || 0) + (lit ? 1 : -1)) }
-            : row,
-        ),
-      }));
+      refresh();
       if (modal) close();
       say(lit ? "点亮成功，鸡窝里多了一颗金蛋！" : "已取消点亮");
     });
   }
   function light(e: Egg) {
-    const active = !!lights[e.id];
+    const active = !!e.litAt;
     return (
       <button
-        disabled={busy || (!active && expired(e))}
+        disabled={busy || state === "loading" || (!active && expired(e))}
         className={"light " + (active ? "on" : "")}
         onClick={() => toggle(e)}
         title={active ? "取消点亮" : "领取后手动点亮"}
@@ -358,7 +403,8 @@ function App() {
                   onClick={() =>
                     run(async () => {
                       await api("auth/logout", {});
-                      setMine({ user: null, lights: {} });
+                      setCatalog(initial);
+                      refresh();
                       go("home");
                     })
                   }
@@ -412,7 +458,7 @@ function App() {
                     ? "已收集 " +
                       count +
                       " / " +
-                      eggs.length +
+                      total +
                       " 颗鸡蛋，收集率 " +
                       progress +
                       "%"
@@ -424,7 +470,7 @@ function App() {
                   <div className="stats">
                     <span>
                       <img src="/egg.svg" alt="" />
-                      <strong>{eggs.length}</strong> 颗鸡蛋
+                      <strong>{total}</strong> 颗鸡蛋
                     </span>{" "}
                     <em />{" "}
                     <span>
@@ -442,32 +488,27 @@ function App() {
               </div>
             </section>
             {settings.notice && <p className="notice">{settings.notice}</p>}
-            <div className="tools">
+            <div className="tools" ref={listTop}>
               <div className="cats">
-                {[{ id: "", name: "全部" }, ...categories].map((c) => {
+                {[
+                  { id: "", name: "全部", lit: count, total },
+                  ...categories,
+                ].map((c) => {
                   const Icon = icons[c.id] || Layers;
                   return (
                     <button
                       className={cat === c.id ? "active" : ""}
                       key={c.id}
-                      onClick={() => filter(c.id)}
+                      onClick={() => {
+                        filter(c.id);
+                        setPage(1);
+                      }}
                     >
                       <Icon size={16} />
                       {c.name}
                       {mine && (
                         <>
-                          {" "}
-                          {
-                            eggs.filter(
-                              (e) =>
-                                (!c.id || c.id === e.category) && lights[e.id],
-                            ).length
-                          }
-                          /
-                          {
-                            eggs.filter((e) => !c.id || c.id === e.category)
-                              .length
-                          }
+                          {c.lit}/{c.total}
                         </>
                       )}
                     </button>
@@ -480,7 +521,11 @@ function App() {
                   type="search"
                   placeholder="搜索鸡蛋、关键词…"
                   value={q}
-                  onChange={(e) => search(e.target.value)}
+                  maxLength={300}
+                  onChange={(e) => {
+                    search(e.target.value);
+                    setPage(1);
+                  }}
                 />
               </label>
             </div>
@@ -488,14 +533,17 @@ function App() {
               <h2>
                 <i />
                 {mine ? "点亮记录" : cat ? name(cat) : "鸡蛋广场"}{" "}
-                <small>{list.length}</small>
+                <small>{info.total}</small>
               </h2>
               <label className="sort">
                 <SlidersHorizontal size={15} />
                 <select
                   aria-label="筛选排序"
                   value={sort}
-                  onChange={(e) => order(e.target.value)}
+                  onChange={(e) => {
+                    order(e.target.value);
+                    setPage(1);
+                  }}
                 >
                   <option value="new">{mine ? "最近点亮" : "最新发布"}</option>
                   <option value="hot">最多点亮</option>
@@ -506,11 +554,14 @@ function App() {
                 <ChevronDown size={15} />
               </label>
             </div>
-            <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {list.map((e) => {
+            <section
+              aria-busy={state === "loading"}
+              className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+            >
+              {eggs.map((e) => {
                 const Icon = icons[e.category] || Layers;
                 return (
-                  <article key={e.id} className={lights[e.id] ? "gold" : ""}>
+                  <article key={e.id} className={e.litAt ? "gold" : ""}>
                     <a
                       className="card-link"
                       href={"#egg/" + e.id}
@@ -547,10 +598,10 @@ function App() {
                       </div>
                       <div className="cardFoot">
                         <small>
-                          {mine ? (
+                          {mine && e.litAt ? (
                             <>
                               <Clock3 size={14} />
-                              {new Date(lights[e.id]).toLocaleDateString()}
+                              {new Date(e.litAt).toLocaleDateString()}
                             </>
                           ) : (
                             <>
@@ -573,7 +624,18 @@ function App() {
                 );
               })}
             </section>
-            {!list.length && state !== "error" && (
+            <Pager
+              info={info}
+              label="鸡蛋分页"
+              sizes={[12, 24, 48]}
+              disabled={state === "loading"}
+              onChange={(n, per) => {
+                setSize(per);
+                setPage(n);
+                listTop.current?.scrollIntoView({ block: "start" });
+              }}
+            />
+            {!eggs.length && state !== "error" && (
               <div className="empty">
                 <PackageOpen />
                 {state === "loading"
@@ -583,7 +645,7 @@ function App() {
                     : mine
                       ? "还没有点亮鸡蛋，去广场看看吧"
                       : "窝主还没发布鸡蛋，敬请期待"}
-                {user?.admin && !eggs.length ? (
+                {user?.admin && !total && state === "ok" ? (
                   <button className="primary" onClick={() => go("admin")}>
                     去发布鸡蛋
                   </button>
@@ -640,9 +702,10 @@ function App() {
                 const data = Object.fromEntries(new FormData(ev.currentTarget));
                 void run(async () => {
                   await api("auth/" + modal, data);
-                  const me = await api<Mine>("me");
+                  const me = await api<{ user: Member | null }>("me?profile=1");
                   if (!me.user) throw Error("账号不可用或浏览器未保存登录信息");
-                  setMine(me);
+                  setCatalog((old) => ({ ...old, user: me.user }));
+                  refresh();
                   if (location.hash && detail) open("detail");
                   else close();
                   say("登录成功");
@@ -696,7 +759,8 @@ function App() {
                   await api("password", values);
                   close();
                   say("密码已修改，请重新登录");
-                  setMine({ user: null, lights: {} });
+                  setCatalog(initial);
+                  refresh();
                   go("home");
                   open("login");
                 });

@@ -72,7 +72,7 @@ npx wrangler d1 execute nest --remote --command "UPDATE user SET admin=1 WHERE i
 
 ### 成本和上线前检查
 
-先用免费套餐并保留外链模式。留意 D1 扫描行数、存储和 Worker CPU 用量。点亮人数通过数据库触发器维护。管理面板会读取全部点亮记录，数据规模扩大时应先分页。上线前用真实域名实测注册、登录和改密的 CPU 用量与成功率。Better Auth 的 scrypt 有计算成本，本地测试不模拟线上免费 CPU 限制。若持续超限，可按下文迁移或选用付费计划，请勿降低密码安全参数。R2 超出免费额度可能产生费用。当前有接口限流，未启用 Turnstile。
+先用免费套餐并保留外链模式。留意 D1 扫描行数、存储和 Worker CPU 用量。点亮人数通过数据库触发器维护。后台按标签和页码取数，点亮记录按用户分页查询。仅在导出备份时读取完整资源或点亮记录。上线前用真实域名实测注册、登录和改密的 CPU 用量与成功率。Better Auth 的 scrypt 有计算成本，本地测试不模拟线上免费 CPU 限制。若持续超限，可按下文迁移或选用付费计划，请勿降低密码安全参数。R2 超出免费额度可能产生费用。当前有接口限流，未启用 Turnstile。
 
 ## 备份、恢复、迁移
 
@@ -100,3 +100,10 @@ unset BACKUP_PASSWORD
 管理员在「开放 API」创建或撤销工具专用密钥。接口路径、示例和权限说明见 [Muse 接口文档](public/muse-api.md)。旧版后台导入和登录接口保持不变。
 
 首次创建密钥时，应用自动建立 api_keys 表及领取链接索引，兼容现有 D1 和本地 SQLite。服务端只存密钥摘要和末六位。完整数据库备份包含密钥授权记录，恢复旧快照可能使此前撤销的密钥重新有效，恢复后应先核对并撤销不再使用的授权。后台 JSON 资源包不包含密钥。
+
+
+## 列表分页
+
+- 前台 `GET /api/catalog` 默认每页 12 条，参数 `page` 从 1 开始，`size` 范围为 1–100。支持 `q`、`category`、`mine=1` 和 `sort=new|hot|valid|expired|unlit`。结果中的 `info` 包含 page、size、total、pages。分类统计独立于搜索与页码，登录用户的点亮状态随每条鸡蛋返回。不要公开缓存个性化响应。
+- `GET /api/catalog/{id}` 可独立打开分享链接，只返回公开可见的记录。后台 `GET /api/admin/panel?section=eggs` 等列表默认每页 20 条。旧版不带 section 的管理接口仍保留给兼容客户端。
+- 导出资源包与点亮记录使用独立的管理员下载地址，导出范围不受列表页码或搜索条件影响。Muse 开放 API 继续使用原有的 limit、offset 和 nextOffset。

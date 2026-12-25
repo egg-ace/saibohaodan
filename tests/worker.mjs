@@ -1,3 +1,4 @@
+import { checkPages } from "./pages.mjs";
 import { checkOpen } from "./open.mjs";
 import { Miniflare } from "miniflare";
 import { readFileSync } from "node:fs";
@@ -117,6 +118,7 @@ try {
   await call("light/cloud", { lit: false }, "PUT");
   assert.equal((await call("catalog", undefined, "GET")).eggs[0].total, 0);
   await checkOpen((url, init) => mf.dispatchFetch(url, init), origin, cookie);
+  await checkPages((url, init) => mf.dispatchFetch(url, init), origin, cookie);
   console.log("Worker + D1 + R2 + Open API integration OK");
 } finally {
   await mf.dispose();

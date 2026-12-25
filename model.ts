@@ -47,7 +47,10 @@ export const bundle = z.object({
   eggs: egg.array().max(5000),
   settings,
 });
-export type Egg = z.infer<typeof egg> & { total?: number };
+export type Egg = z.infer<typeof egg> & {
+  total?: number;
+  litAt?: number | null;
+};
 export type Category = z.infer<typeof category>;
 export type Catalog = {
   categories: Category[];
@@ -74,4 +77,26 @@ export type Panel = Catalog & {
   }[];
   logs: { name: string; action: string; created: number }[];
   stores: string[];
+};
+export type PageInfo = {
+  page: number;
+  size: number;
+  pages: number;
+  total: number;
+};
+export type Feed = Omit<Catalog, "categories"> & {
+  categories: (Category & { total: number; lit: number })[];
+  user: Member | null;
+  info: PageInfo;
+};
+export type PanelPage = Panel & {
+  section: string;
+  info: PageInfo;
+  stats: {
+    eggs: number;
+    categories: number;
+    users: number;
+    lights: number;
+    pending: number;
+  };
 };

@@ -1,3 +1,4 @@
+import { checkPages } from "./pages.mjs";
 import { checkOpen } from "./open.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -154,6 +155,11 @@ test("账号隔离、管理员权限、资源生命周期和图片", async (t) =
   });
   assert.equal((await call("me", updated)).user.admin, 1);
   await checkOpen(
+    (url, init) => app.request(url, init, env),
+    env.SITE_URL,
+    updated,
+  );
+  await checkPages(
     (url, init) => app.request(url, init, env),
     env.SITE_URL,
     updated,

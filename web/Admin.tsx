@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
-import { api, Picture, Modal, LinkOut } from "./ui.tsx";
+import { api, Picture, Modal, LinkOut, Pager } from "./ui.tsx";
 import ApiKeys from "./ApiKeys.tsx";
-import type { Panel } from "../model.ts";
+import type { Panel, PanelPage, PageInfo } from "../model.ts";
 const sections = {
   eggs: "鸡蛋",
   categories: "分类",
@@ -22,15 +22,6 @@ const states = {
 const eggSections = ["基本信息", "领取条件", "封面与详情"];
 type Tab = keyof typeof sections;
 type Row = Record<string, any>;
-function download(name: string, obj: unknown) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(
-    new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" }),
-  );
-  a.download = name + ".json";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
 function Upload({
   field,
   title,
@@ -333,32 +324,119 @@ function EggEditor({
     </Modal>
   );
 }
+function LightHistory({ uid, close }: { uid: string; close: () => void }) {
+  const [page, setPage] = useState(1),
+    [size, setSize] = useState(10);
+  const [data, set] = useState<{
+      info: PageInfo;
+      lights: { egg: string; title: string; created: number }[];
+    }>(),
+    [error, warn] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      uid,
+      page: String(page),
+      size: String(size),
+    });
+    warn("");
+    api("admin/lights?" + params, undefined, "GET", controller.signal)
+      .then((d) => {
+        if (!controller.signal.aborted) set(d);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) warn(e.message);
+      });
+    return () => controller.abort();
+  }, [uid, page, size]);
+  return (
+    <Modal title="点亮记录" close={close}>
+      {error ? (
+        <p className="red">{error}</p>
+      ) : !data ? (
+        "正在加载…"
+      ) : (
+        <>
+          {!data.lights.length && <p>暂无点亮记录</p>}
+          {data.lights.map((l) => (
+            <p className="py-1" key={l.egg}>
+              {l.title} · {new Date(l.created).toLocaleString()}
+            </p>
+          ))}
+          <Pager
+            label="点亮记录分页"
+            sizes={[10, 20, 50]}
+            info={data.info}
+            onChange={(p, n) => {
+              setPage(p);
+              setSize(n);
+            }}
+          />
+        </>
+      )}
+    </Modal>
+  );
+}
 export default function Admin({
   refresh,
   say,
 }: {
-  refresh: () => Promise<void>;
+  refresh: () => void;
   say: (s: string) => void;
 }) {
   const importInput = useRef<HTMLInputElement>(null);
   const selectedTab = useRef<HTMLButtonElement>(null);
-  const [data, set] = useState<Panel>(),
+  const top = useRef<HTMLDivElement>(null);
+  const lastQuery = useRef("");
+  const [q, search] = useState(""),
+    [page, setPage] = useState(1),
+    [size, setSize] = useState(20),
+    [revision, reload] = useState(0),
+    [loading, wait] = useState(false);
+  const [data, set] = useState<PanelPage>(),
     [tab, choose] = useState<Tab>("eggs"),
     [row, edit] = useState<Row | null>(null),
     [error, warn] = useState(""),
     [busy, lock] = useState(false),
     [creatingKey, setCreatingKey] = useState(false),
     [who, inspect] = useState("");
-  async function load() {
-    try {
-      set(await api("admin/panel"));
-    } catch (e) {
-      warn((e as Error).message);
-    }
-  }
   useEffect(() => {
-    void load();
-  }, []);
+    const controller = new AbortController();
+    const signal = controller.signal;
+    wait(true);
+    const timer = window.setTimeout(
+      async () => {
+        lastQuery.current = q;
+        const params = new URLSearchParams({
+          section: tab,
+          q,
+          page: String(page),
+          size: String(size),
+        });
+        try {
+          const d = await api<PanelPage>(
+            "admin/panel?" + params,
+            undefined,
+            "GET",
+            signal,
+          );
+          if (!signal.aborted) {
+            set(d);
+            setPage(d.info.page);
+          }
+        } catch (e) {
+          if (!signal.aborted) warn((e as Error).message);
+        } finally {
+          if (!signal.aborted) wait(false);
+        }
+      },
+      q && lastQuery.current !== q ? 250 : 0,
+    );
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [tab, page, size, q, revision]);
   useEffect(() => {
     selectedTab.current?.scrollIntoView({
       block: "nearest",
@@ -372,7 +450,12 @@ export default function Admin({
     try {
       await api("admin/save/" + kind, body);
       edit(null);
-      await Promise.all([load(), refresh()]);
+      if (kind === "eggs" && row && !row.id) {
+        setPage(1);
+        search("");
+      }
+      reload((n) => n + 1);
+      refresh();
       say("保存成功");
     } catch (e) {
       warn((e as Error).message);
@@ -386,20 +469,48 @@ export default function Admin({
       warn("");
     }
   }
-  if (!data) return <p>{error || "正在打开后台…"}</p>;
-  const { eggs, users, lights, reports, categories, settings, stores, logs } =
-    data;
+  if (!data)
+    return error ? (
+      <p>
+        {error}{" "}
+        <button
+          onClick={() => {
+            warn("");
+            reload((n) => n + 1);
+          }}
+        >
+          重试
+        </button>
+      </p>
+    ) : (
+      <p>正在打开后台…</p>
+    );
+  const {
+    eggs,
+    users,
+    stats,
+    info,
+    reports,
+    categories,
+    settings,
+    stores,
+    logs,
+  } = data;
   const uploadProps = { stores, set: lock, fail: warn };
+  const paged = ["eggs", "categories", "users", "reports", "logs"].includes(
+    tab,
+  );
+  const ready = data.section === tab;
   return (
     <section className="admin">
       <h2>窝主管理台</h2>
       <div className="stats flex-wrap">
-        {users.length} 个用户 <em />
-        {eggs.length} 颗鸡蛋 <em />
-        {lights.length} 次点亮 <em />
-        {reports.filter((r) => !r.done).length} 条待处理
+        {stats.users} 个用户 <em />
+        {stats.eggs} 颗鸡蛋 <em />
+        {stats.lights} 次点亮 <em />
+        {stats.pending} 条待处理
       </div>
-      <div className="admin-toolbar">
+      <div className="admin-toolbar" ref={top}>
         <div className="cats">
           {(Object.keys(sections) as Tab[]).map((k) => (
             <button
@@ -407,6 +518,8 @@ export default function Admin({
               ref={tab === k ? selectedTab : undefined}
               className={tab === k ? "active" : ""}
               onClick={() => {
+                setPage(1);
+                search("");
                 choose(k);
                 warn("");
               }}
@@ -416,14 +529,18 @@ export default function Admin({
           ))}
         </div>
         {tab === "eggs" && (
-          <button className="primary" onClick={() => edit({ status: "draft" })}>
+          <button
+            className="primary"
+            disabled={!ready}
+            onClick={() => edit({ status: "draft" })}
+          >
             ＋ 新增鸡蛋
           </button>
         )}
         {tab === "categories" && (
           <button
             className="primary"
-            onClick={() => edit({ position: categories.length + 1 })}
+            onClick={() => edit({ position: stats.categories + 1 })}
           >
             ＋ 添加分类
           </button>
@@ -440,18 +557,20 @@ export default function Admin({
         )}
         {tab === "backup" && (
           <div className="backup-actions">
-            <button
+            <a
               className="muted"
-              onClick={() => download("nest", { eggs, categories, settings })}
+              href="/api/admin/export/resources"
+              download="nest.json"
             >
               导出资源包
-            </button>
-            <button
+            </a>
+            <a
               className="muted"
-              onClick={() => download("lights", lights)}
+              href="/api/admin/export/lights"
+              download="lights.json"
             >
               导出点亮记录
-            </button>
+            </a>
             <button
               className="primary"
               onClick={() => importInput.current?.click()}
@@ -477,129 +596,170 @@ export default function Admin({
           </div>
         )}
       </div>
-      <section className="box stack">
-        {tab === "keys" && (
-          <ApiKeys creating={creatingKey} close={() => setCreatingKey(false)} />
+      <section className="box stack" aria-busy={loading}>
+        {paged && (
+          <div className="admin-search">
+            <input
+              type="search"
+              maxLength={300}
+              value={q}
+              aria-label={"搜索" + sections[tab]}
+              placeholder={"搜索" + sections[tab] + "…"}
+              onChange={(e) => {
+                search(e.target.value);
+                setPage(1);
+              }}
+            />
+            <small>
+              {loading || !ready ? "正在加载…" : "共 " + info.total + " 条"}
+            </small>
+          </div>
         )}
-        {tab === "eggs" && (
+        {ready && (
           <>
-            {!eggs.length && <p>暂无鸡蛋，点击右上角新增鸡蛋。</p>}
-            {eggs.map((e) => (
-              <div className="line" key={e.id}>
-                <strong>{e.title}</strong>
-                <small>
-                  {states[e.status]} · {e.total} 人点亮
-                </small>
-                <button onClick={() => edit(e)}>编辑</button>
-                <button
-                  onClick={() =>
-                    save(tab, {
-                      ...e,
-                      status: e.status === "live" ? "expired" : "live",
-                    })
-                  }
-                >
-                  {e.status === "live" ? "标记失效" : "发布"}
-                </button>
-                <button
-                  onClick={() =>
-                    confirm("删除该鸡蛋？历史记录仍保留在数据库中。") &&
-                    save(tab, { ...e, status: "deleted" })
-                  }
-                >
-                  删除
-                </button>
-              </div>
-            ))}
-          </>
-        )}
-        {tab === "categories" && (
-          <>
-            {!categories.length && <p>暂无分类</p>}
-            {categories.map((c) => (
-              <div key={c.id} className="line">
-                <strong>
-                  {c.position}　{c.name}
-                </strong>
-                <small>{c.hidden ? "已隐藏" : "显示中"}</small>
-                <button onClick={() => edit(c)}>编辑</button>
-              </div>
-            ))}
-          </>
-        )}
-        {tab === "settings" && (
-          <>
-            <h3>{settings.title}</h3>
-            <p>{settings.notice || "尚未配置公告"}</p>
-          </>
-        )}
-        {tab === "users" &&
-          users.map((u) => (
-            <div key={u.id} className="line">
-              <strong>
-                {u.name} {u.admin ? "· 管理员" : ""}
-              </strong>
-              <button onClick={() => inspect(u.id)}>点亮 {u.total} 颗</button>
-              {!u.admin && (
-                <button
-                  onClick={() =>
-                    confirm("确认调整账号状态？") &&
-                    save(tab, { id: u.id, disabled: u.disabled ? 0 : 1 })
-                  }
-                >
-                  {u.disabled ? "启用" : "禁用"}
-                </button>
-              )}
-            </div>
-          ))}
-        {who && (
-          <Modal title="点亮记录" close={() => inspect("")}>
-            {lights
-              .filter((l) => l.uid === who)
-              .map((l) => (
-                <p key={l.egg}>
-                  {eggs.find((e) => e.id === l.egg)?.title || "已删除"} ·{" "}
-                  {new Date(l.created).toLocaleString()}
-                </p>
-              ))}
-          </Modal>
-        )}
-        {tab === "reports" &&
-          (reports.length
-            ? reports.map((r) => (
-                <div key={r.egg + r.uid} className="line">
+            {paged && q && !info.total && <p>没有匹配的记录</p>}
+            {tab === "keys" && (
+              <ApiKeys
+                creating={creatingKey}
+                close={() => setCreatingKey(false)}
+              />
+            )}
+            {tab === "eggs" && (
+              <>
+                {!eggs.length && !q && <p>暂无鸡蛋，点击右上角新增鸡蛋。</p>}
+                {eggs.map((e) => (
+                  <div className="line" key={e.id}>
+                    <strong>{e.title}</strong>
+                    <small>
+                      {states[e.status]} · {e.total} 人点亮
+                    </small>
+                    <button onClick={() => edit(e)}>编辑</button>
+                    <button
+                      onClick={() =>
+                        save(tab, {
+                          ...e,
+                          status: e.status === "live" ? "expired" : "live",
+                        })
+                      }
+                    >
+                      {e.status === "live" ? "标记失效" : "发布"}
+                    </button>
+                    <button
+                      onClick={() =>
+                        confirm("删除该鸡蛋？历史记录仍保留在数据库中。") &&
+                        save(tab, { ...e, status: "deleted" })
+                      }
+                    >
+                      删除
+                    </button>
+                  </div>
+                ))}
+              </>
+            )}
+            {tab === "categories" && (
+              <>
+                {!categories.length && !q && <p>暂无分类</p>}
+                {categories.map((c) => (
+                  <div key={c.id} className="line">
+                    <strong>
+                      {c.position}　{c.name}
+                    </strong>
+                    <small>{c.hidden ? "已隐藏" : "显示中"}</small>
+                    <button onClick={() => edit(c)}>编辑</button>
+                  </div>
+                ))}
+              </>
+            )}
+            {tab === "settings" && (
+              <>
+                <h3>{settings.title}</h3>
+                <p>{settings.notice || "尚未配置公告"}</p>
+              </>
+            )}
+            {tab === "users" &&
+              users.map((u) => (
+                <div key={u.id} className="line">
                   <strong>
-                    {r.title} · {r.name}
-                    <p>{r.note}</p>
+                    {u.name} {u.admin ? "· 管理员" : ""}
                   </strong>
-                  {r.done ? (
-                    "已处理"
-                  ) : (
-                    <button onClick={() => save(tab, r)}>完成处理</button>
+                  <button onClick={() => inspect(u.id)}>
+                    点亮 {u.total} 颗
+                  </button>
+                  {!u.admin && (
+                    <button
+                      onClick={() =>
+                        confirm("确认调整账号状态？") &&
+                        save(tab, { id: u.id, disabled: u.disabled ? 0 : 1 })
+                      }
+                    >
+                      {u.disabled ? "启用" : "禁用"}
+                    </button>
                   )}
                 </div>
-              ))
-            : "暂无反馈")}
-        {tab === "logs" &&
-          logs.map((l, i) => (
-            <div className="line" key={i}>
-              <strong>
-                {l.name} · {l.action}
-              </strong>
-              <small>{new Date(l.created).toLocaleString()}</small>
-            </div>
-          ))}
-        {tab === "backup" && (
-          <>
-            <h3>资源备份</h3>
-            <p>
-              资源包包含分类、全部未删除鸡蛋及网站设置。图片保留地址，原文件请单独备份。导入按
-              ID 合并并覆盖同名 ID 的记录。
-            </p>
-            <p>导出的点亮记录含用户 ID，请妥善保存。</p>
+              ))}
+            {who && <LightHistory uid={who} close={() => inspect("")} />}
+            {tab === "reports" &&
+              (reports.length
+                ? reports.map((r) => (
+                    <div key={r.egg + r.uid} className="line">
+                      <strong>
+                        {r.title} · {r.name}
+                        <p>{r.note}</p>
+                      </strong>
+                      {r.done ? (
+                        "已处理"
+                      ) : (
+                        <button onClick={() => save(tab, r)}>完成处理</button>
+                      )}
+                    </div>
+                  ))
+                : !q && "暂无反馈")}
+            {tab === "logs" &&
+              logs.map((l, i) => (
+                <div className="line" key={i}>
+                  <strong>
+                    {l.name} · {l.action}
+                  </strong>
+                  <small>{new Date(l.created).toLocaleString()}</small>
+                </div>
+              ))}
+            {tab === "backup" && (
+              <>
+                <h3>资源备份</h3>
+                <p>
+                  资源包包含分类、全部未删除鸡蛋及网站设置。图片保留地址，原文件请单独备份。导入按
+                  ID 合并并覆盖同名 ID 的记录。
+                </p>
+                <p>导出的点亮记录含用户 ID，请妥善保存。</p>
+              </>
+            )}
+            {paged && (
+              <Pager
+                info={info}
+                label="管理列表分页"
+                disabled={loading}
+                onChange={(n, per) => {
+                  setPage(n);
+                  setSize(per);
+                  top.current?.scrollIntoView({ block: "start" });
+                }}
+              />
+            )}
           </>
         )}
-        {!row && error && <p className="red">{error}</p>}
+        {!row && error && (
+          <p className="red">
+            {error}{" "}
+            <button
+              onClick={() => {
+                warn("");
+                reload((n) => n + 1);
+              }}
+            >
+              重新加载
+            </button>
+          </p>
+        )}
       </section>
       {row &&
         (tab === "eggs" ? (

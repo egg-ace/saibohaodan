@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BookOpen, Check, Copy, KeyRound } from "lucide-react";
-import { api, Modal, LinkOut } from "./ui.tsx";
+import type { PageInfo } from "../model.ts";
+import { api, Modal, LinkOut, Pager } from "./ui.tsx";
 
 type Entry = { id: string; name: string; suffix: string; created: number };
 export default function ApiKeys({
@@ -10,6 +11,10 @@ export default function ApiKeys({
   creating: boolean;
   close: () => void;
 }) {
+  const [info, setInfo] = useState<PageInfo>(),
+    [page, setPage] = useState(1),
+    [size, setSize] = useState(20),
+    [revision, reload] = useState(0);
   const [keys, setKeys] = useState<Entry[]>(),
     [token, reveal] = useState(""),
     [copied, markCopied] = useState(false),
@@ -17,9 +22,15 @@ export default function ApiKeys({
     [error, warn] = useState("");
   useEffect(() => {
     let active = true;
-    api<{ keys: Entry[] }>("admin/keys")
+    api<{ keys: Entry[]; info: PageInfo }>(
+      `admin/keys?page=${page}&size=${size}`,
+    )
       .then((r) => {
-        if (active) setKeys(r.keys);
+        if (active) {
+          setKeys(r.keys);
+          setInfo(r.info);
+          setPage(r.info.page);
+        }
       })
       .catch((e) => {
         if (active) warn(e.message);
@@ -27,7 +38,7 @@ export default function ApiKeys({
     return () => {
       active = false;
     };
-  }, []);
+  }, [page, size, revision]);
   async function run(fn: () => Promise<void>) {
     if (busy) return;
     lock(true);
@@ -88,7 +99,7 @@ export default function ApiKeys({
               )
                 void run(async () => {
                   await api("admin/keys/" + k.id, undefined, "DELETE");
-                  setKeys((old) => old?.filter((item) => item.id !== k.id));
+                  reload((n) => n + 1);
                 });
             }}
           >
@@ -96,6 +107,16 @@ export default function ApiKeys({
           </button>
         </div>
       ))}
+      {info && (
+        <Pager
+          label="密钥分页"
+          info={info}
+          onChange={(p, n) => {
+            setPage(p);
+            setSize(n);
+          }}
+        />
+      )}
       {!creating && alert}
       {creating && (
         <Modal
@@ -167,11 +188,13 @@ export default function ApiKeys({
                 ).trim();
                 if (!name) return warn("请填写密钥名称");
                 void run(async () => {
-                  const { token, ...entry } = await api<
-                    Entry & { token: string }
-                  >("admin/keys", { name });
+                  const { token } = await api<Entry & { token: string }>(
+                    "admin/keys",
+                    { name },
+                  );
                   reveal(token);
-                  setKeys((old) => [entry, ...(old || [])]);
+                  setPage(1);
+                  reload((n) => n + 1);
                 });
               }}
             >

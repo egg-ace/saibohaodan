@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { egg, type Member } from "../model.ts";
 import type { Env, Statement } from "./app.ts";
+import { pageInfo } from "./pages.ts";
 import { throttle } from "./rate.ts";
 
 type Key = { id: string; owner: string; name: string };
@@ -34,13 +35,20 @@ async function hasKeys(db: Database) {
 }
 keyAdmin.get("/", async (c) => {
   const db = c.env.DB;
-  if (!(await hasKeys(db))) return c.json({ keys: [] });
+  const total = (await hasKeys(db))
+    ? (await db
+        .prepare("SELECT count(*) n FROM api_keys")
+        .first<{ n: number }>())!.n
+    : 0;
+  const info = pageInfo(c.req.query(), total);
+  if (!total) return c.json({ keys: [], info });
   const rows = await db
     .prepare(
-      "SELECT id,name,suffix,created FROM api_keys ORDER BY created DESC",
+      "SELECT id,name,suffix,created FROM api_keys ORDER BY created DESC,id LIMIT ? OFFSET ?",
     )
+    .bind(info.size, (info.page - 1) * info.size)
     .all();
-  return c.json({ keys: rows.results });
+  return c.json({ keys: rows.results, info });
 });
 keyAdmin.post("/", async (c) => {
   const { name } = z

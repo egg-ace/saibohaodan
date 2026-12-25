@@ -809,7 +809,7 @@ textarea,
   .admin-toolbar button {
     padding: 9px 12px;
   }
-  .backup-actions button {
+  .backup-actions :is(button, a) {
     font-size: 13px;
     padding-inline: 8px;
   }
@@ -1094,4 +1094,97 @@ textarea,
   .editor-switch button {
     padding-block: 5px;
   }
+}
+
+.pager,
+.pager-pages,
+.pager-pages span,
+.pager-jump {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.pager {
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  color: var(--sub);
+  font-size: 13px;
+  margin-top: 20px;
+}
+.pager button,
+.pager select,
+.pager .pager-jump input[type="number"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #151826;
+  border: 1px solid var(--line);
+  color: #c1c8dc;
+  border-radius: 8px;
+  min-width: 34px;
+  height: 36px;
+  padding: 0 9px;
+}
+.pager button:not(:disabled):hover,
+.pager button[aria-current="page"] {
+  color: var(--yellow);
+  background: #332b20;
+  border-color: #796137;
+}
+.pager button:disabled {
+  opacity: 0.44;
+}
+.pager-pages {
+  flex-wrap: wrap;
+}
+.pager-pages i {
+  font-style: normal;
+}
+.pager .pager-jump {
+  flex-direction: row;
+}
+.pager .pager-jump input[type="number"] {
+  margin: 0;
+  width: 74px;
+}
+@media (max-width: 760px) {
+  .pager-pages {
+    order: -1;
+    flex-basis: 100%;
+  }
+  .pager-pages,
+  .pager-pages span {
+    gap: 4px;
+  }
+  .pager button {
+    min-width: 29px;
+    padding: 0 5px;
+  }
+  .pager {
+    gap: 10px;
+  }
+}
+.admin-search {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.admin-search input[type="search"] {
+  max-width: 360px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px;
+}
+.admin-search small {
+  flex: none;
+}
+.tools,
+.admin-toolbar {
+  scroll-margin-top: 16px;
+}
+.grid[aria-busy="true"],
+.box[aria-busy="true"] .line {
+  opacity: 0.62;
 }

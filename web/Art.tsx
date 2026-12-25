@@ -175,9 +175,9 @@ export function ShellPolish() {
         <path d="M239 346q32-22 46-52" strokeWidth="3" opacity=".3" />
       </g>
       <g fill="currentColor">
-        <path d="M232 79l2 7 7 2-7 2-2 7-2-7-7-2 7-2zM82 106l1.5 5 5 1.5-5 1.5-1.5 5-1.5-5-5-1.5 5-1.5z" />
-        <circle cx="216" cy="72" r="2.5" />
-        <circle cx="72" cy="126" r="1.7" />
+        <path d="M224 50l2 7 7 2-7 2-2 7-2-7-7-2 7-2zM98 68l1.5 5 5 1.5-5 1.5-1.5 5-1.5-5-5-1.5 5-1.5z" />
+        <circle cx="208" cy="43" r="2.5" />
+        <circle cx="89" cy="82" r="1.7" />
         <g opacity=".28">
           <circle cx="35" cy="287" r="5" />
           <circle cx="47" cy="297" r="2.5" />

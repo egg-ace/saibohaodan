@@ -825,16 +825,20 @@ function App() {
                     </p>
                   ),
               )}
-              {!expired(detail) && (
-                <LinkOut url={detail.url}>
-                  前往官网领取 <ArrowUpRight size={17} />
-                </LinkOut>
-              )}
-              {detail.article && (
-                <LinkOut url={detail.article}>
-                  <BookOpen size={16} />
-                  公众号教程
-                </LinkOut>
+              {(!expired(detail) || detail.article) && (
+                <div className="detail-links">
+                  {!expired(detail) && (
+                    <LinkOut url={detail.url}>
+                      前往官网领取 <ArrowUpRight size={16} />
+                    </LinkOut>
+                  )}
+                  {detail.article && (
+                    <LinkOut url={detail.article} className="primary">
+                      <BookOpen size={19} />
+                      公众号教程
+                    </LinkOut>
+                  )}
+                </div>
               )}
               <button onClick={() => open(user ? "report" : "login")}>
                 <Flag size={15} />

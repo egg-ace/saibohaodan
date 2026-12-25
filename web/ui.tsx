@@ -90,13 +90,20 @@ export function Picture({
 }
 export function LinkOut({
   url,
+  className,
   children,
 }: {
   url: string;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <a href={url} target="_blank" rel="noopener noreferrer">
+    <a
+      className={className}
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
       {children}
     </a>
   );

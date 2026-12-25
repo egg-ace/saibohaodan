@@ -626,6 +626,38 @@ form label {
 .stack a {
   padding: 12px;
 }
+.detail-links {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 10px;
+}
+.detail-links a {
+  padding: 12px 6px;
+  min-height: 48px;
+  gap: 5px;
+  white-space: nowrap;
+}
+.detail-links a:only-child {
+  grid-column: 1 / -1;
+}
+.detail-links a.primary {
+  font-size: 16px;
+  font-weight: 700;
+  color: #30200d;
+  background: var(--yellow);
+  border-color: transparent;
+}
+.detail-links a.primary:hover {
+  background: #ffe48b;
+}
+@media (max-width: 380px) {
+  .detail-links a {
+    font-size: 13px;
+  }
+  .detail-links a.primary {
+    font-size: 15px;
+  }
+}
 form button {
   justify-content: center;
 }

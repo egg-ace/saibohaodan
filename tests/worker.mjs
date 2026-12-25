@@ -44,7 +44,7 @@ const mf = new Miniflare({
           DB: { type: "d1", id: "nest" },
           IMAGES: { type: "r2", name: "nest-images" },
           WENTIAN_TOKEN: { type: "text", value: token },
-          SITE_URL: { type: "text", value: origin },
+          SITE_URL: { type: "text", value: "auto" },
           BETTER_AUTH_SECRET: { type: "text", value: crypto.randomUUID() },
         },
       },
@@ -61,10 +61,14 @@ try {
     "--> statement-breakpoint",
   ))
     await db.prepare(sql).run();
+  const credentials = JSON.stringify({
+    name: "cloud",
+    password: crypto.randomUUID(),
+  });
   const result = await mf.dispatchFetch(origin + "/api/auth/register", {
     method: "POST",
     headers: { origin, "content-type": "application/json" },
-    body: JSON.stringify({ name: "cloud", password: crypto.randomUUID() }),
+    body: credentials,
   });
   assert.equal(result.status, 200, await result.text());
   const cookie = result.headers.get("set-cookie").split(";")[0];
@@ -73,6 +77,59 @@ try {
   });
   assert.equal((await me.json()).user.name, "cloud");
   await db.prepare("UPDATE user SET admin=1 WHERE name=?").bind("cloud").run();
+  // A domain change should reuse the same account, with a fresh host-only cookie.
+  const custom = "https://eggs.example.org";
+  const customLogin = await mf.dispatchFetch(custom + "/api/auth/login", {
+    method: "POST",
+    headers: { origin: custom, "content-type": "application/json" },
+    body: credentials,
+  });
+  assert.equal(customLogin.status, 200, await customLogin.text());
+  const setCookie = customLogin.headers.get("set-cookie");
+  assert.match(setCookie, /; Secure/i);
+  assert.doesNotMatch(setCookie, /; Domain=/i);
+  const customCookie = setCookie.split(";")[0];
+  const profile = await mf.dispatchFetch(custom + "/api/me", {
+    headers: { cookie: customCookie },
+  });
+  const member = (await profile.json()).user;
+  assert.equal(member.name, "cloud");
+  assert.equal(member.admin, 1);
+  for (const other of [origin, "null", undefined]) {
+    const denied = await mf.dispatchFetch(custom + "/api/auth/logout", {
+      method: "POST",
+      headers: {
+        cookie: customCookie,
+        ...(other ? { origin: other } : {}),
+        "x-forwarded-host": new URL(origin).host,
+      },
+    });
+    assert.equal(denied.status, 403);
+  }
+  const logout = await mf.dispatchFetch(custom + "/api/auth/logout", {
+    method: "POST",
+    headers: { cookie: customCookie, origin: custom },
+  });
+  assert.equal(logout.status, 200, await logout.text());
+  const signedOut = await mf.dispatchFetch(custom + "/api/me", {
+    headers: { cookie: customCookie },
+  });
+  assert.equal((await signedOut.json()).user, null);
+  const insecure = await mf.dispatchFetch(
+    "http://eggs.example.org/api/auth/login",
+    {
+      method: "POST",
+      headers: {
+        origin: "http://eggs.example.org",
+        "content-type": "application/json",
+      },
+      body: "{}",
+    },
+  );
+  assert.equal(insecure.status, 403);
+  console.log(
+    "Same-origin login on two HTTPS domains and session isolation OK",
+  );
   const call = async (path, body, method = "POST") => {
     const form = body instanceof FormData ? new Response(body) : null;
     const r = await mf.dispatchFetch(origin + "/api/" + path, {

@@ -32,7 +32,7 @@ node --input-type=module -e 'import {DatabaseSync} from "node:sqlite";const db=n
 
 ## Cloudflare 部署
 
-1. 在有 Cloudflare 账户授权的环境执行以下命令。将创建结果中的 database_id 替换到 wrangler.jsonc 的全零占位符。生产库和开发库请分开使用。
+1. 在有 Cloudflare 账户授权的环境执行以下命令。在 wrangler.jsonc 中填入新建数据库的 database_id。生产库和开发库请分开使用。
 
 ```sh
 npm ci
@@ -45,7 +45,7 @@ npm test
 npm run test:worker
 ```
 
-2. 在 wrangler.jsonc 顶层增加 `"vars": {"SITE_URL":"https://你的实际域名"}`，使用最终访问来源，不带结尾斜杠或路径。可用自己的域名或实际的 workers.dev 地址。网站仅接受该来源的写请求。创建服务并用 Wrangler 交互式设置随机密钥。第一次发布在设置密钥前无法登录。
+2. 保留 wrangler.jsonc 中的 `"SITE_URL": "auto"`。Worker 按当前请求的 HTTPS 地址识别站点，使用浏览器登录的写请求必须与该地址同源。创建服务并用 Wrangler 交互式设置随机密钥。第一次发布在设置密钥前无法登录。
 
 ```sh
 npx wrangler deploy
@@ -59,7 +59,9 @@ npx wrangler d1 execute nest --remote --command "UPDATE user SET admin=1 WHERE i
 ```
 
 4. 打开「管理后台 → 鸡蛋 → 新增鸡蛋」，填写资源名称、简介、领取链接，可补充公众号文章链接。状态默认为草稿，改为「已发布」并保存。用普通用户测试点亮、取消与反馈。
-5. 可选自动部署。在 Workers Builds 连接本仓库 main 分支，构建命令填 `npm run build`，部署命令填 `npx wrangler deploy`。保证仓库中的 database_id 和 SITE_URL 已替换。数据库变更发布前先加密备份并应用远程迁移。此仓库不附带任何账号权限或生产密钥。
+5. 可选自动部署。在 Workers Builds 连接本仓库 main 分支，构建命令填 `npm run build`，部署命令填 `npx wrangler deploy`。确认 database_id 指向目标数据库。数据库变更发布前先加密备份并应用远程迁移。此仓库不附带任何账号权限或生产密钥。
+
+**更换域名**　在 Cloudflare 中将自己的新域名绑定到同一个 Worker，等待 HTTPS 生效后用原账号重新登录。新旧域名分别保存登录状态，账号、权限和点亮记录共用原 D1。无需修改代码、重新部署或更换密钥。只保留自己控制的域名和路由，无需使用的旧入口可解除绑定。外部工具（如 Muse）若要切换地址，需单独核实并更新其 API 基址。若需要固定来源，可将 `SITE_URL` 改为完整 HTTPS 来源（不带路径和末尾斜杠）并重新部署。
 
 在开发机运行 Worker 可用 `npx wrangler d1 migrations apply nest --local`，在 .dev.vars 设置独立 BETTER_AUTH_SECRET 和 SITE_URL=http://localhost:8787，执行 npm run build 和 npm run preview。npm run test:worker 使用 Wrangler 配套的 Miniflare 在临时 D1、R2 上验证注册、上传、发布、点亮和取消，无需真实令牌。
 

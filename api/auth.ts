@@ -46,11 +46,11 @@ const schema = {
     expiresAt: time().notNull(),
   }),
 };
-export function auth(env: Env) {
+export function auth(env: Env, siteOrigin: string) {
   if (!env.BETTER_AUTH_SECRET || env.BETTER_AUTH_SECRET.length < 32)
     throw Error("请设置 BETTER_AUTH_SECRET");
   return betterAuth({
-    baseURL: env.SITE_URL,
+    baseURL: siteOrigin,
     secret: env.BETTER_AUTH_SECRET,
     database: drizzleAdapter(drizzle(env.DB as Parameters<typeof drizzle>[0]), {
       provider: "sqlite",
@@ -63,7 +63,7 @@ export function auth(env: Env) {
       maxPasswordLength: 128,
     },
     advanced: {
-      useSecureCookies: env.SITE_URL.startsWith("https://"),
+      useSecureCookies: siteOrigin.startsWith("https://"),
       ipAddress: { disableIpTracking: true },
     },
     telemetry: { enabled: false },

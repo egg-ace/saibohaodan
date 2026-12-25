@@ -35,7 +35,10 @@ export type Env = {
     get(key: string): Promise<{ body: BodyInit } | null>;
   };
 };
-type AppEnv = { Bindings: Env; Variables: { member: Member } };
+type AppEnv = {
+  Bindings: Env;
+  Variables: { member: Member; siteOrigin: string };
+};
 const app = new Hono<AppEnv>();
 export default app;
 function fail(
@@ -68,8 +71,19 @@ app.use("*", async (c, next) => {
 // The versioned API requires Bearer authentication and never consumes cookies.
 app.route("/api/v1", openApi);
 app.use("*", async (c, next) => {
-  if (c.req.method !== "GET" && c.req.header("origin") !== c.env.SITE_URL)
-    fail("请求来源不匹配", 403);
+  // Use the URL routed by Workers, never Origin or forwarded host headers.
+  // Bindings can be shared by concurrent requests on different hostnames.
+  let siteOrigin = c.env.SITE_URL;
+  if (siteOrigin === "auto") {
+    const url = new URL(c.req.url);
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (url.protocol !== "https:" && !(local && url.protocol === "http:"))
+      fail("请使用 HTTPS 访问本站", 403);
+    siteOrigin = url.origin;
+  }
+  if (c.req.method !== "GET" && c.req.header("origin") !== siteOrigin)
+    fail("请求来源不匹配，请在当前域名下重新打开网站后重试", 403);
+  c.set("siteOrigin", siteOrigin);
   await next();
 });
 const list = async (db: Env["DB"], sql: string, ...args: string[]) =>
@@ -95,7 +109,7 @@ async function resourceBundle(db: Env["DB"]) {
 }
 async function currentUser(c: Context<AppEnv>) {
   if (!c.req.header("cookie")) return null;
-  const session = await auth(c.env).api.getSession({
+  const session = await auth(c.env, c.get("siteOrigin")).api.getSession({
     headers: c.req.raw.headers,
   });
   const member =
@@ -141,12 +155,13 @@ app.get("/api/image/:key", async (c) => {
   });
 });
 app.post("/api/auth/:mode", async (c) => {
+  const siteOrigin = c.get("siteOrigin");
   const mode = z
     .enum(["register", "login", "logout"])
     .parse(c.req.param("mode"));
   const headers = new Headers({
     "content-type": "application/json",
-    origin: c.env.SITE_URL,
+    origin: siteOrigin,
     cookie: c.req.header("cookie") || "",
   });
   let body = {};
@@ -174,8 +189,8 @@ app.post("/api/auth/:mode", async (c) => {
     register: "sign-up/email",
     logout: "sign-out",
   }[mode];
-  const response = await auth(c.env).handler(
-    new Request(c.env.SITE_URL + "/api/auth/" + path, {
+  const response = await auth(c.env, siteOrigin).handler(
+    new Request(siteOrigin + "/api/auth/" + path, {
       method: "POST",
       body: JSON.stringify(body),
       headers,
@@ -213,7 +228,7 @@ app.post("/api/password", async (c) => {
     .parse(await c.req.json());
   const uid = c.get("member").id;
   await throttle(c.env.DB, "password:" + uid, 5);
-  await auth(c.env)
+  await auth(c.env, c.get("siteOrigin"))
     .api.changePassword({
       headers: c.req.raw.headers,
       body: { currentPassword, newPassword, revokeOtherSessions: true },

@@ -2,10 +2,29 @@ import { Miniflare } from "miniflare";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 const origin = "https://nest.example";
+const token = crypto.randomUUID();
+const testImage = "https://images.example/egg.png";
 const mf = new Miniflare({
   cf: false,
   workers: [
     {
+      dev: {
+        outboundService: {
+          type: "fetcher",
+          async handler(req) {
+            assert.equal(req.url, "https://img.wentian.de/api/v1/upload");
+            assert.equal(req.method, "POST");
+            assert.equal(req.headers.get("authorization"), "Bearer " + token);
+            const file = (await req.formData()).get("file");
+            assert.equal(file.type, "image/png");
+            assert.equal(file.size, 8);
+            return Response.json({
+              status: true,
+              data: { links: { url: testImage } },
+            });
+          },
+        },
+      },
       config: {
         name: "nest",
         manifest: {
@@ -22,6 +41,7 @@ const mf = new Miniflare({
         env: {
           DB: { type: "d1", id: "nest" },
           IMAGES: { type: "r2", name: "nest-images" },
+          WENTIAN_TOKEN: { type: "text", value: token },
           SITE_URL: { type: "text", value: origin },
           BETTER_AUTH_SECRET: { type: "text", value: crypto.randomUUID() },
         },
@@ -75,6 +95,8 @@ try {
       type: "image/png",
     }),
   );
+  const uploaded = await call("admin/upload/wentian", f);
+  assert.equal(uploaded.url, testImage);
   const { url } = await call("admin/upload/storage", f);
   const pic = await mf.dispatchFetch(origin + url);
   assert.equal(pic.status, 200);

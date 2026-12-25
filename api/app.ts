@@ -35,7 +35,7 @@ const app = new Hono<{ Bindings: Env; Variables: { member: Member } }>();
 export default app;
 function fail(
   message: string,
-  status: 400 | 401 | 403 | 404 | 429 | 502 = 400,
+  status: 400 | 401 | 403 | 404 | 429 | 502 | 504 = 400,
 ): never {
   throw new HTTPException(status, { message });
 }
@@ -427,20 +427,52 @@ app.post("/api/admin/upload/:store", async (c) => {
   if (c.req.param("store") === "wentian" && c.env.WENTIAN_TOKEN) {
     const form = new FormData();
     form.append("file", file, key);
-    const res = await fetch("https://img.wentian.de/api/v1/upload", {
-      method: "POST",
-      redirect: "error",
-      headers: {
-        Authorization: "Bearer " + c.env.WENTIAN_TOKEN,
-        Accept: "application/json",
-      },
-      body: form,
-      signal: AbortSignal.timeout(20000),
-    });
-    if (!res.ok) fail("问天上传失败，请检查令牌和配额", 502);
-    const url = (await res.json())?.data?.links?.url;
-    if (!url || !image.safeParse(url).success) fail("图床未返回有效直链", 502);
-    return c.json({ url });
+    const signal = AbortSignal.timeout(120_000);
+    try {
+      const res = await fetch("https://img.wentian.de/api/v1/upload", {
+        method: "POST",
+        // Do not forward the bearer token on redirects. Workers supports manual mode.
+        redirect: "manual",
+        headers: {
+          Authorization: "Bearer " + c.env.WENTIAN_TOKEN.trim(),
+          Accept: "application/json",
+        },
+        body: form,
+        signal,
+      });
+      if (res.status >= 300 && res.status < 400)
+        fail("问天上传接口发生跳转，已停止上传，请检查图床地址", 502);
+      if (res.status === 401 || res.status === 403)
+        fail("问天拒绝访问，请检查 WENTIAN_TOKEN 和上传权限", 502);
+      if (res.status === 429) fail("问天上传次数受限，请稍后再试", 502);
+      if (res.status === 408 || res.status === 504)
+        fail("问天服务响应超时，请先到图床确认图片是否已上传", 504);
+      if (!res.ok)
+        fail(
+          `问天上传失败（HTTP ${res.status}），请稍后重试或粘贴图片直链`,
+          502,
+        );
+      const result = await res.json();
+      if (result?.status === false)
+        fail("问天未接受图片，请检查令牌、图片格式和图床剩余配额", 502);
+      const url = result?.data?.links?.url;
+      if (!url || !image.safeParse(url).success)
+        fail("问天未返回有效图片直链，请到图床检查上传记录", 502);
+      return c.json({ url });
+    } catch (error) {
+      if (error instanceof HTTPException) throw error;
+      if (
+        signal.aborted ||
+        (error instanceof Error && error.name === "TimeoutError")
+      )
+        fail(
+          "问天上传超时（120 秒），请先到图床检查上传记录，避免重复上传",
+          504,
+        );
+      if (error instanceof SyntaxError)
+        fail("问天返回的内容无法解析，请稍后重试或粘贴图片直链", 502);
+      fail("连接问天图坊失败，请稍后重试或粘贴图片直链", 502);
+    }
   }
   if (c.req.param("store") !== "storage" || !c.env.IMAGES)
     fail("未配置图片存储");

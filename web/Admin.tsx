@@ -45,10 +45,10 @@ function Upload({
   fail: (msg: string) => void;
 }) {
   const [src, url] = useState(value || ""),
-    [loading, lock] = useState(false);
+    [uploading, setUploading] = useState("");
   async function upload(store: string, file: File) {
     set(true);
-    lock(true);
+    setUploading(store);
     fail("");
     try {
       const form = new FormData();
@@ -58,7 +58,7 @@ function Upload({
       fail((e as Error).message);
     } finally {
       set(false);
-      lock(false);
+      setUploading("");
     }
   }
   return (
@@ -76,14 +76,16 @@ function Upload({
         <LinkOut url="https://img.wentian.de/">打开问天图坊 ↗</LinkOut>
         {stores.map((s) => (
           <label className="muted" key={s}>
-            {loading
-              ? "上传中…"
+            {uploading === s
+              ? s === "wentian"
+                ? "上传中，最长 2 分钟…"
+                : "上传中…"
               : s === "wentian"
                 ? "上传到问天"
                 : "上传到站内存储"}
             <input
               hidden
-              disabled={loading}
+              disabled={!!uploading}
               type="file"
               accept="image/jpeg,image/png,image/webp,image/gif"
               onChange={(e) => {

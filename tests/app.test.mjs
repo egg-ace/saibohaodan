@@ -103,12 +103,34 @@ test("账号隔离、管理员权限、资源生命周期和图片", async (t) =
       assert.equal(target, "https://img.wentian.de/api/v1/upload");
       assert.equal(opts.headers.Authorization, "Bearer " + env.WENTIAN_TOKEN);
       assert.equal(opts.body.get("file").type, "image/png");
+      assert.equal(opts.redirect, "manual");
+      assert.ok(opts.signal instanceof AbortSignal);
       return Response.json({
         data: { links: { url: "https://example.org/image.png" } },
       });
     };
     const external = await call("admin/upload/wentian", a, form);
     assert.equal(external.url, "https://example.org/image.png");
+    for (const [response, code, message] of [
+      [() => Response.redirect("https://example.org/"), 502, /跳转/],
+      [() => new Response(null, { status: 401 }), 502, /WENTIAN_TOKEN/],
+      [() => new Response(null, { status: 429 }), 502, /次数受限/],
+      [() => new Response(null, { status: 504 }), 504, /响应超时/],
+      [() => new Response("<html>"), 502, /无法解析/],
+      [() => Response.json({ status: false }), 502, /未接受/],
+      [() => Response.json({ data: {} }), 502, /直链/],
+      [() => Promise.reject(new TypeError("network")), 502, /连接问天/],
+      [
+        () => Promise.reject(new DOMException("Timeout", "TimeoutError")),
+        504,
+        /120 秒/,
+      ],
+    ]) {
+      globalThis.fetch = async () => response();
+      const failure = await call("admin/upload/wentian", a, form, code);
+      assert.match(failure.error, message);
+      assert.ok(!failure.error.includes(env.WENTIAN_TOKEN));
+    }
   } finally {
     globalThis.fetch = original;
   }

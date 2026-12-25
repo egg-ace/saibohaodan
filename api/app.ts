@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { throttle } from "./rate.ts";
+import { keyAdmin, openApi } from "./open.ts";
 import { auth } from "./auth.ts";
 import {
   category,
@@ -20,7 +22,7 @@ export interface Statement {
 export type Env = {
   DB: {
     prepare(sql: string): Statement;
-    batch(s: Statement[]): Promise<unknown>;
+    batch(s: Statement[]): Promise<{ meta: { changes: number } }[]>;
   };
   SITE_URL: string;
   BETTER_AUTH_SECRET: string;
@@ -56,10 +58,15 @@ app.use(
   }),
 );
 app.use("*", async (c, next) => {
-  if (c.req.method !== "GET" && c.req.header("origin") !== c.env.SITE_URL)
-    fail("请求来源不匹配", 403);
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Cache-Control", "private, no-store");
+  await next();
+});
+// The versioned API requires Bearer authentication and never consumes cookies.
+app.route("/api/v1", openApi);
+app.use("*", async (c, next) => {
+  if (c.req.method !== "GET" && c.req.header("origin") !== c.env.SITE_URL)
+    fail("请求来源不匹配", 403);
   await next();
 });
 const list = async (db: Env["DB"], sql: string, ...args: string[]) =>
@@ -113,18 +120,6 @@ app.get("/api/image/:key", async (c) => {
     },
   });
 });
-async function throttle(db: Env["DB"], key: string, max: number) {
-  const now = Date.now();
-  const row = await db
-    .prepare(
-      "INSERT INTO limits VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN until<? THEN 1 ELSE count+1 END,until=CASE WHEN until<? THEN excluded.until ELSE until END RETURNING count",
-    )
-    .bind(key, now + 60000, now, now)
-    .first<{ count: number }>();
-  if (!row || row.count > max) fail("操作太频繁，请一分钟后再试", 429);
-  if (Math.random() < 0.02)
-    await db.prepare("DELETE FROM limits WHERE until<?").bind(now).run();
-}
 app.post("/api/auth/:mode", async (c) => {
   const mode = z
     .enum(["register", "login", "logout"])
@@ -276,6 +271,7 @@ app.use("/api/admin/*", async (c, next) => {
   if (!c.get("member").admin) fail("仅管理员可用", 403);
   await next();
 });
+app.route("/api/admin/keys", keyAdmin);
 app.get("/api/admin/panel", async (c) => {
   const db = c.env.DB;
   const [base, users, lights, reports, logs] = await Promise.all([

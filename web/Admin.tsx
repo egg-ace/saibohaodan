@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { api, Picture, Modal, LinkOut } from "./ui.tsx";
+import ApiKeys from "./ApiKeys.tsx";
 import type { Panel } from "../model.ts";
 const sections = {
   eggs: "鸡蛋",
@@ -8,6 +9,7 @@ const sections = {
   users: "用户",
   settings: "网站设置",
   backup: "导入导出",
+  keys: "开放 API",
   logs: "操作日志",
 };
 const states = {
@@ -339,11 +341,13 @@ export default function Admin({
   say: (s: string) => void;
 }) {
   const importInput = useRef<HTMLInputElement>(null);
+  const selectedTab = useRef<HTMLButtonElement>(null);
   const [data, set] = useState<Panel>(),
     [tab, choose] = useState<Tab>("eggs"),
     [row, edit] = useState<Row | null>(null),
     [error, warn] = useState(""),
     [busy, lock] = useState(false),
+    [creatingKey, setCreatingKey] = useState(false),
     [who, inspect] = useState("");
   async function load() {
     try {
@@ -355,6 +359,12 @@ export default function Admin({
   useEffect(() => {
     void load();
   }, []);
+  useEffect(() => {
+    selectedTab.current?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    });
+  }, [tab]);
   async function save(kind: string, body: unknown) {
     if (busy) return;
     lock(true);
@@ -394,6 +404,7 @@ export default function Admin({
           {(Object.keys(sections) as Tab[]).map((k) => (
             <button
               key={k}
+              ref={tab === k ? selectedTab : undefined}
               className={tab === k ? "active" : ""}
               onClick={() => {
                 choose(k);
@@ -420,6 +431,11 @@ export default function Admin({
         {tab === "settings" && (
           <button className="primary" onClick={() => edit(settings)}>
             修改网站设置
+          </button>
+        )}
+        {tab === "keys" && (
+          <button className="primary" onClick={() => setCreatingKey(true)}>
+            ＋ 创建密钥
           </button>
         )}
         {tab === "backup" && (
@@ -462,6 +478,9 @@ export default function Admin({
         )}
       </div>
       <section className="box stack">
+        {tab === "keys" && (
+          <ApiKeys creating={creatingKey} close={() => setCreatingKey(false)} />
+        )}
         {tab === "eggs" && (
           <>
             {!eggs.length && <p>暂无鸡蛋，点击右上角新增鸡蛋。</p>}

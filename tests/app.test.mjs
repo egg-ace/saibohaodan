@@ -1,3 +1,4 @@
+import { checkOpen } from "./open.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -49,6 +50,7 @@ test("账号隔离、管理员权限、资源生命周期和图片", async (t) =
   await call("admin/panel", a, undefined, 403);
   db.exec("UPDATE user SET admin=1 WHERE name='owner'");
   await call("admin/panel", b, undefined, 403);
+  await call("admin/keys", b, { name: "guest" }, 403);
   await call("admin/save/categories", b, {}, 403);
   await call("admin/save/categories", a, {}, 403, "https://example.org");
   const save = (k, row) => call("admin/save/" + k, a, row);
@@ -151,4 +153,9 @@ test("账号隔离、管理员权限、资源生命周期和图片", async (t) =
     password: newPassword,
   });
   assert.equal((await call("me", updated)).user.admin, 1);
+  await checkOpen(
+    (url, init) => app.request(url, init, env),
+    env.SITE_URL,
+    updated,
+  );
 });

@@ -19,10 +19,12 @@ export async function api<T = any>(
 }
 export function Modal({
   title,
+  className = "",
   close,
   children,
 }: {
   title: string;
+  className?: string;
   close: () => void;
   children: ReactNode;
 }) {
@@ -30,7 +32,10 @@ export function Modal({
     <D.Root open onOpenChange={(v) => !v && close()}>
       <D.Portal>
         <D.Overlay className="overlay" />
-        <D.Content className="modal" aria-describedby={undefined}>
+        <D.Content
+          className={`modal ${className}`}
+          aria-describedby={undefined}
+        >
           <div className="flex items-center justify-between gap-3 mb-5">
             <D.Title>{title}</D.Title>
             <D.Close aria-label="关闭">

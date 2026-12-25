@@ -740,3 +740,198 @@ textarea,
     line-height: 1.8;
   }
 }
+
+/* Keep the actions and section selector in view on short screens. */
+.modal.egg-editor {
+  --pad: 24px;
+  width: min(740px, 94vw);
+  height: min(490px, 94dvh);
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.egg-editor > div:first-child {
+  margin: 0;
+  padding: 18px var(--pad) 14px;
+}
+.egg-editor form {
+  min-height: 0;
+  flex: 1;
+  gap: 0;
+}
+.editor-switch {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  background: #10131f;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 4px;
+  margin: 0 var(--pad);
+}
+.editor-switch button {
+  color: var(--sub);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 7px 0;
+  border-radius: 7px;
+}
+.editor-switch button[aria-pressed="true"] {
+  background: #333043;
+  color: var(--yellow);
+}
+.editor-fields {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 18px var(--pad);
+}
+.editor-fields section:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+}
+.editor-fields .wide {
+  grid-column: 1/-1;
+}
+.egg-editor label {
+  display: block;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.egg-editor .required {
+  color: var(--yellow);
+}
+.egg-editor :is(input:not([type="checkbox"]), select, textarea) {
+  display: block;
+  padding: 8px 11px;
+  line-height: 1.4;
+  font-size: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+.egg-editor input[type="file"][hidden] {
+  display: none;
+}
+.egg-editor textarea {
+  resize: vertical;
+}
+.egg-editor .stack {
+  gap: 8px;
+}
+.egg-editor .stack :is(a, .muted) {
+  font-size: 13px;
+  padding: 7px 10px;
+}
+.editor-bottom {
+  background: #141724;
+  border-top: 1px solid var(--line);
+  padding: 14px var(--pad);
+}
+.editor-bottom .red {
+  margin-bottom: 8px;
+}
+.editor-actions,
+.editor-actions label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.editor-actions {
+  gap: 22px;
+}
+.editor-actions .status-select select {
+  width: auto;
+  margin: 0;
+}
+.editor-actions input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--yellow);
+}
+.editor-actions button {
+  margin-left: auto;
+  min-width: 110px;
+}
+@media (max-width: 620px) {
+  .modal.egg-editor {
+    --pad: 16px;
+    height: min(616px, 95dvh);
+  }
+  .editor-fields section:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 11px;
+  }
+  .editor-fields {
+    padding-block: 14px;
+  }
+  .editor-actions {
+    gap: 12px;
+  }
+  .editor-actions .status-select span {
+    display: none;
+  }
+  .editor-actions button {
+    min-width: 0;
+    padding-inline: 12px;
+  }
+  .editor-switch button {
+    font-size: 13px;
+  }
+  .egg-editor :is(input:not([type="checkbox"]), select, textarea) {
+    font-size: 16px;
+    padding: 7px 8px;
+  }
+  .editor-actions .status-select select {
+    font-size: 14px;
+  }
+  .editor-bottom {
+    padding-block: 11px;
+  }
+}
+@media (max-width: 360px) {
+  .modal.egg-editor {
+    --pad: 10px;
+  }
+  .editor-actions,
+  .editor-actions label {
+    gap: 5px;
+  }
+  .editor-actions button {
+    padding-inline: 8px;
+  }
+}
+@media (max-height: 500px) {
+  .egg-editor > div:first-child {
+    padding-block: 6px;
+  }
+  .editor-bottom {
+    padding-block: 6px;
+  }
+  .editor-switch button {
+    padding-block: 4px;
+  }
+}
+
+@media (max-width: 620px) and (max-height: 620px) {
+  .egg-editor > div:first-child {
+    padding-block: 8px;
+  }
+  .editor-fields {
+    padding-block: 9px;
+  }
+  .editor-fields section:not([hidden]) {
+    gap: 7px;
+  }
+  .editor-bottom {
+    padding-block: 7px;
+  }
+  .editor-switch button {
+    padding-block: 5px;
+  }
+}

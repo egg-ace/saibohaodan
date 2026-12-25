@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { api, Picture, Modal, LinkOut } from "./ui.tsx";
 import type { Panel } from "../model.ts";
 const sections = {
@@ -17,18 +17,7 @@ const states = {
   hidden: "已下架",
   deleted: "已删除",
 };
-const fields = {
-  title: "鸡蛋名称",
-  summary: "资源简介",
-  url: "领取链接",
-  article: "公众号文章链接",
-  tags: "标签（用空格分隔）",
-  quota: "免费额度",
-  requirements: "领取条件",
-  card: "是否需要信用卡",
-  region: "地区限制",
-  expires: "有效期至（北京时间）",
-};
+const eggSections = ["基本信息", "领取条件", "封面与详情"];
 type Tab = keyof typeof sections;
 type Row = Record<string, any>;
 function download(name: string, obj: unknown) {
@@ -112,6 +101,221 @@ function Upload({
         )}
       </div>
     </div>
+  );
+}
+function EggEditor({
+  row,
+  categories,
+  uploadProps,
+  busy,
+  error,
+  save,
+}: {
+  row: Row;
+  categories: Panel["categories"];
+  uploadProps: Pick<
+    React.ComponentProps<typeof Upload>,
+    "stores" | "set" | "fail"
+  >;
+  busy: boolean;
+  error: string;
+  save: (data: Row) => void;
+}) {
+  const [section, select] = useState(0);
+  const fieldsRef = useRef<HTMLDivElement>(null);
+  function showSection(index: number) {
+    select(index);
+    fieldsRef.current?.scrollTo(0, 0);
+  }
+  const [status, setStatus] = useState<keyof typeof states>(row.status);
+  const field = (
+    name: string,
+    label: string,
+    placeholder: string,
+    type = "text",
+    required = false,
+  ) => (
+    <label>
+      {label}
+      {required && <span className="required"> *</span>}
+      <input
+        name={name}
+        type={type}
+        required={required}
+        defaultValue={row[name]}
+        placeholder={placeholder}
+        maxLength={name === "title" ? 80 : type === "url" ? 2048 : 300}
+        pattern={
+          type === "url" ? "https?://.+" : required ? ".*\\S.*" : undefined
+        }
+        title={
+          type === "url"
+            ? "请填写以 https:// 或 http:// 开头的完整链接"
+            : undefined
+        }
+      />
+    </label>
+  );
+  return (
+    <form
+      noValidate
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        if (busy) return;
+        const form = ev.currentTarget;
+        // Reveal the first invalid field before asking the browser to focus it.
+        const invalid = form.querySelector<
+          HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+        >(":invalid");
+        if (invalid) {
+          const target =
+            invalid.closest<HTMLElement>("[data-section]")?.dataset.section;
+          if (target !== undefined) showSection(Number(target));
+          requestAnimationFrame(() => {
+            invalid.focus();
+            invalid.reportValidity();
+          });
+          return;
+        }
+        const values = new FormData(form);
+        save({
+          ...Object.fromEntries(values),
+          id: row.id || crypto.randomUUID(),
+          created: row.created || Date.now(),
+          pinned: Number(values.has("pinned")),
+        });
+      }}
+    >
+      <div className="editor-switch" role="group" aria-label="鸡蛋信息分组">
+        {eggSections.map((label, index) => (
+          <button
+            key={label}
+            type="button"
+            aria-pressed={section === index}
+            onClick={() => showSection(index)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="editor-fields" ref={fieldsRef}>
+        <section data-section="0" hidden={section !== 0}>
+          {field("title", "鸡蛋名称", "例如，免费云开发环境", "text", true)}
+          <label>
+            所属分类
+            <select required name="category" defaultValue={row.category}>
+              {categories.map((c) => (
+                <option value={c.id} key={c.id}>
+                  {c.name}
+                  {c.hidden ? "（隐藏）" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="wide">
+            资源简介<span className="required"> *</span>
+            <textarea
+              name="summary"
+              required
+              rows={2}
+              maxLength={300}
+              defaultValue={row.summary}
+              placeholder="用一两句话说明能领到什么"
+              onChange={(e) =>
+                e.target.setCustomValidity(
+                  e.target.value.trim() ? "" : "请填写资源简介",
+                )
+              }
+            />
+          </label>
+          {field("url", "领取链接", "https://", "url", true)}
+          {field(
+            "article",
+            "公众号文章链接",
+            "https://mp.weixin.qq.com/…",
+            "url",
+          )}
+        </section>
+        <section data-section="1" hidden={section !== 1}>
+          {field("quota", "免费额度", "例如，每月 100 次")}
+          {field("expires", "有效期至（北京时间）", "", "date")}
+          {field("card", "是否需要信用卡", "例如，无需绑卡")}
+          {field("region", "地区限制", "例如，不限地区")}
+          <label className="wide">
+            领取条件
+            <textarea
+              rows={2}
+              name="requirements"
+              defaultValue={row.requirements}
+              maxLength={300}
+              placeholder="例如，仅限新用户，每人可领一次"
+            />
+          </label>
+        </section>
+        <section data-section="2" hidden={section !== 2}>
+          <div>
+            <Upload
+              field="image"
+              value={row.image}
+              title="封面或图标"
+              {...uploadProps}
+            />
+          </div>
+          {field("tags", "标签", "多个标签用空格分隔")}
+          <label className="wide">
+            详细介绍
+            <textarea
+              rows={4}
+              name="details"
+              maxLength={10000}
+              defaultValue={row.details}
+              placeholder="补充领取步骤、使用说明或注意事项"
+            />
+          </label>
+        </section>
+      </div>
+      <div className="editor-bottom">
+        {error && (
+          <p className="red" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="editor-actions">
+          <label className="status-select">
+            <span>状态</span>
+            <select
+              name="status"
+              aria-label="状态"
+              value={status}
+              onChange={(e) => setStatus(e.target.value as keyof typeof states)}
+            >
+              {Object.entries(states)
+                .filter(([key]) => key !== "deleted")
+                .map(([key, v]) => (
+                  <option key={key} value={key}>
+                    {v}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              name="pinned"
+              defaultChecked={!!row.pinned}
+            />
+            首页置顶
+          </label>
+          <button disabled={busy} className="primary" type="submit">
+            {status === "draft"
+              ? "保存草稿"
+              : status === "live" && row.status !== "live"
+                ? "发布鸡蛋"
+                : "保存修改"}
+          </button>
+        </div>
+      </div>
+    </form>
   );
 }
 export default function Admin({
@@ -349,159 +553,103 @@ export default function Admin({
               warn("");
             }
           }}
-          title={sections[tab] + "管理"}
+          className={tab === "eggs" ? "egg-editor" : ""}
+          title={
+            tab === "eggs"
+              ? row.id
+                ? "编辑鸡蛋"
+                : "新增鸡蛋"
+              : sections[tab] + "管理"
+          }
         >
-          <form
-            onSubmit={(ev) => {
-              ev.preventDefault();
-              const values: Row = Object.fromEntries(
-                new FormData(ev.currentTarget),
-              );
-              if (tab === "categories") {
-                values.position = Number(values.position);
-                values.hidden = +!!values.hidden;
-              }
-              if (tab === "eggs") {
-                values.pinned = +!!values.pinned;
-                values.created = row.created || Date.now();
-              }
-              void save(tab, { id: row.id || crypto.randomUUID(), ...values });
-            }}
-          >
-            {tab === "eggs" && (
-              <>
-                <div className="grid grid-cols-2 gap-3">
+          {tab === "eggs" ? (
+            <EggEditor
+              row={row}
+              categories={categories}
+              uploadProps={uploadProps}
+              busy={busy}
+              error={error}
+              save={(values) => save("eggs", values)}
+            />
+          ) : (
+            <form
+              onSubmit={(ev) => {
+                ev.preventDefault();
+                const values: Row = Object.fromEntries(
+                  new FormData(ev.currentTarget),
+                );
+                if (tab === "categories") {
+                  values.position = Number(values.position);
+                  values.hidden = +!!values.hidden;
+                }
+                void save(tab, {
+                  id: row.id || crypto.randomUUID(),
+                  ...values,
+                });
+              }}
+            >
+              {tab === "categories" && (
+                <>
                   <label>
-                    所属分类
-                    <select
-                      required
-                      name="category"
-                      defaultValue={row.category}
-                    >
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                          {c.hidden ? "（隐藏）" : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    状态
-                    <select name="status" defaultValue={row.status}>
-                      {Object.entries(states)
-                        .slice(0, 4)
-                        .map(([key, v]) => (
-                          <option key={key} value={key}>
-                            {v}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                </div>
-                {Object.entries(fields).map(([k, v]) => (
-                  <label key={k}>
-                    {v}
-                    {["title", "summary", "url"].includes(k) ? " *" : ""}
+                    分类名称
                     <input
-                      name={k}
-                      defaultValue={row[k]}
-                      required={["title", "summary", "url"].includes(k)}
-                      type={
-                        k === "expires"
-                          ? "date"
-                          : ["url", "article"].includes(k)
-                            ? "url"
-                            : "text"
-                      }
+                      name="name"
+                      required
+                      maxLength={24}
+                      defaultValue={row.name}
                     />
                   </label>
-                ))}
-                <label>
-                  详细介绍
-                  <textarea
-                    rows={4}
-                    name="details"
-                    defaultValue={row.details}
+                  <label>
+                    排序（小的在前）
+                    <input
+                      name="position"
+                      type="number"
+                      required
+                      min={0}
+                      max={9999}
+                      defaultValue={row.position}
+                    />
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      name="hidden"
+                      defaultChecked={!!row.hidden}
+                    />{" "}
+                    隐藏分类和所属资源
+                  </label>
+                </>
+              )}
+              {tab === "settings" && (
+                <>
+                  <label>
+                    网站名称
+                    <input name="title" required defaultValue={row.title} />
+                  </label>
+                  <label>
+                    公告
+                    <textarea name="notice" defaultValue={row.notice} />
+                  </label>
+                  <Upload
+                    title="公众号二维码"
+                    field="qr"
+                    value={row.qr}
+                    {...uploadProps}
                   />
-                </label>
-                <Upload
-                  field="image"
-                  value={row.image}
-                  title="封面或图标"
-                  {...uploadProps}
-                />
-                <label>
-                  <input
-                    type="checkbox"
-                    name="pinned"
-                    defaultChecked={!!row.pinned}
-                  />{" "}
-                  首页置顶
-                </label>
-              </>
-            )}
-            {tab === "categories" && (
-              <>
-                <label>
-                  分类名称
-                  <input
-                    name="name"
-                    required
-                    maxLength={24}
-                    defaultValue={row.name}
+                  <Upload
+                    title="网站 Logo"
+                    field="logo"
+                    value={row.logo}
+                    {...uploadProps}
                   />
-                </label>
-                <label>
-                  排序（小的在前）
-                  <input
-                    name="position"
-                    type="number"
-                    required
-                    min={0}
-                    max={9999}
-                    defaultValue={row.position}
-                  />
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    name="hidden"
-                    defaultChecked={!!row.hidden}
-                  />{" "}
-                  隐藏分类和所属资源
-                </label>
-              </>
-            )}
-            {tab === "settings" && (
-              <>
-                <label>
-                  网站名称
-                  <input name="title" required defaultValue={row.title} />
-                </label>
-                <label>
-                  公告
-                  <textarea name="notice" defaultValue={row.notice} />
-                </label>
-                <Upload
-                  title="公众号二维码"
-                  field="qr"
-                  value={row.qr}
-                  {...uploadProps}
-                />
-                <Upload
-                  title="网站 Logo"
-                  field="logo"
-                  value={row.logo}
-                  {...uploadProps}
-                />
-              </>
-            )}
-            {error && <p className="red">{error}</p>}
-            <button disabled={busy} className="primary">
-              保存
-            </button>
-          </form>
+                </>
+              )}
+              {error && <p className="red">{error}</p>}
+              <button disabled={busy} className="primary">
+                保存
+              </button>
+            </form>
+          )}
         </Modal>
       )}
     </section>
